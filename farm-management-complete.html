@@ -461,6 +461,16 @@
       render();
     }
 
+    // カーソルを合わせたときの説明（作物名・品種・株数・区間・植付日）。title属性用にエスケープ済み
+    function cropTip(c, suffix) {
+      var lines = [c.cropName + (suffix || '')];
+      if (c.variety) lines.push('品種：' + c.variety);
+      if (c.count) lines.push('株数：' + c.count);
+      if (c.from != null && c.to != null) lines.push('区間：' + c.from + '〜' + c.to + '%');
+      if (c.plantDate) lines.push('植付：' + c.plantDate);
+      return lines.join('\n').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
     // 混植対応：同一区間に複数作物がある場合に横分割して表示
     // crops: [{from, to, cropName, cropFamily, _isExisting?, _warns?}]
     function renderCropSegments(crops) {
@@ -483,11 +493,11 @@
           var left = idx * w;
           if (c._isExisting) {
             // 栽培中実績：白地＋左カラーボーダー
-            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:#fff;border-left:5px solid ' + col + ';border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:1px 3px;z-index:1" title="' + c.cropName + '（栽培中）"><span style="font-size:' + fs + ';color:' + col + ';font-weight:bold;text-align:center;line-height:1.1;word-break:break-all">📌' + c.cropName + '</span></div>';
+            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:#fff;border-left:5px solid ' + col + ';border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:1px 3px;z-index:1" title="' + cropTip(c, '（栽培中）') + '"><span style="font-size:' + fs + ';color:' + col + ';font-weight:bold;text-align:center;line-height:1.1;word-break:break-all">📌' + c.cropName + '</span></div>';
           } else {
             // 計画 or 現在の作付け：ベタ塗り
             var ws = c._warns || [];
-            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:' + col + ';display:flex;align-items:center;justify-content:center;border-bottom:2px solid #fff;' + (ws.length>0?'box-shadow:inset 0 0 0 3px #dc2626;':'') + 'box-sizing:border-box;padding:1px 3px;z-index:2" title="' + c.cropName + (c._isExisting===false&&c._warns!==undefined?'（計画）':'') + '"><span style="font-size:' + fs + ';color:white;font-weight:bold;text-shadow:0 0 2px rgba(0,0,0,0.6);text-align:center;line-height:1.1;word-break:break-all">' + c.cropName + '</span></div>';
+            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:' + col + ';display:flex;align-items:center;justify-content:center;border-bottom:2px solid #fff;' + (ws.length>0?'box-shadow:inset 0 0 0 3px #dc2626;':'') + 'box-sizing:border-box;padding:1px 3px;z-index:2" title="' + cropTip(c, c._isExisting===false&&c._warns!==undefined?'（計画）':'') + '"><span style="font-size:' + fs + ';color:white;font-weight:bold;text-shadow:0 0 2px rgba(0,0,0,0.6);text-align:center;line-height:1.1;word-break:break-all">' + c.cropName + '</span></div>';
           }
         });
       }
@@ -578,7 +588,7 @@
             var col = (CROP_FAMILIES[item.cropFamily] && CROP_FAMILIES[item.cropFamily].color) || '#999';
             var label = item.cropName + '  ' + item.from + '〜' + item.to + '%';
             if (item._isExisting) {
-              out += '<div style="position:absolute;left:calc(' + lPct + '% + 2px);width:calc(' + wPct + '% - 4px);top:' + top + 'px;height:' + h + 'px;background:#fff;border:2px solid ' + col + ';border-left:6px solid ' + col + ';border-radius:4px;display:flex;align-items:center;padding:0 5px;box-sizing:border-box;overflow:hidden" title="' + item.cropName + '（栽培中）">';
+              out += '<div style="position:absolute;left:calc(' + lPct + '% + 2px);width:calc(' + wPct + '% - 4px);top:' + top + 'px;height:' + h + 'px;background:#fff;border:2px solid ' + col + ';border-left:6px solid ' + col + ';border-radius:4px;display:flex;align-items:center;padding:0 5px;box-sizing:border-box;overflow:hidden" title="' + cropTip(item, '（栽培中）') + '">';
               out += '<span style="font-size:11px;color:' + col + ';font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📌' + label + '</span>';
               out += '</div>';
             } else {
@@ -1032,7 +1042,7 @@
                   const col = (CROP_FAMILIES[p.cropFamily] && CROP_FAMILIES[p.cropFamily].color) || '#999';
                   const width = p.to - p.from;
                   const showLabel = width >= 25;
-                  barContent += `<div style="position:absolute;left:${p.from}%;width:${width}%;height:100%;background:${col};display:flex;align-items:center;justify-content:center;overflow:hidden;border-right:2px solid rgba(255,255,255,0.5)">
+                  barContent += `<div title="${cropTip(p)}" style="position:absolute;left:${p.from}%;width:${width}%;height:100%;background:${col};display:flex;align-items:center;justify-content:center;overflow:hidden;border-right:2px solid rgba(255,255,255,0.5)">
                     ${showLabel ? `<span style="font-size:11px;font-weight:bold;color:white;text-shadow:0 1px 2px rgba(0,0,0,0.5);white-space:nowrap;padding:0 2px;overflow:hidden">${p.cropName}</span>` : ''}
                   </div>`;
                 });
