@@ -250,7 +250,8 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
     <div class="eyebrow">Field Record</div>
     <h1>農園日誌</h1>
   </div>
-  <a class="back" href="./index.html">← 農園管理へ</a>
+  <a class="back" href="./index.html">🏠 入口</a>
+  <a class="back" href="./farm-management-complete.html">🌱 作付けへ</a>
   <a class="back" href="./pesticide.html">🧪 農薬へ</a>
   <div class="who" id="who"></div>
 </header>
@@ -950,7 +951,7 @@ function renderCalendar(ym, items){
 
 // 現場入力で「防除」を付けた記録には、本文に SPRAY_TODO が入る。
 // 農薬管理ページで散布記録を付けたら、日誌でこの文字を消してもらう（消すまで件数を出し続ける）
-const SPRAY_TODO = "【農薬管理へ未記入】";
+const SPRAY_TODO = FarmCommon.SPRAY_TODO;   // 共通の決まり farm-common.js から（タブレット・入口ページと同じ文字）
 function showSprayTodo(items){
   const box = $("#todo");
   const hit = items.filter(it => String(it.body||"").includes(SPRAY_TODO));

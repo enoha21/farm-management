@@ -73,9 +73,72 @@
       .map(function (p) { return p.cropName; });
   }
 
+  // 防除を含む記録の本文に入れる印。日誌・入口ページは、この印が残っている件数を「農薬管理へ未記入」として出す
+  var SPRAY_TODO = "【農薬管理へ未記入】";
+
+  /* ---------- 現場の定植・播種の取り込み候補（本体の「取り込む」と入口ページで共通） ----------
+     日誌の記録のうち、現場入力（via:"field"）で「定植」「播種」のものを、日誌1件 × 畝 × 範囲 に分けて候補にする。
+     目印（作付けの sourceJournalKey）は「日誌の番号|畝」。同じ畝の2か所目以降は「|2」「|3」…
+     以前の形「番号|畝|始-終」も取り込み済みとして扱う。ignored は「外す」を押した目印の一覧。
+     同じ畝・同じ作物・植付日が前後14日以内・場所が重なる作付けがあれば dupOf に入れる（登録済みかも） */
+  function importCandidates(journal, plantings, ignored) {
+    var done = {}, skip = {};
+    (plantings || []).forEach(function (p) { if (p && p.sourceJournalKey) done[p.sourceJournalKey] = 1; });
+    (ignored || []).forEach(function (k) { skip[k] = 1; });
+    var dayDiff = function (a, b) { return Math.abs((new Date(a) - new Date(b)) / 86400000); };
+    var out = [];
+    Object.keys(journal || {}).forEach(function (ym) {
+      var month = journal[ym] || {};
+      Object.keys(month).forEach(function (id) {
+        var e = month[id];
+        if (!e || e.via !== "field") return;
+        var tags = e.tags || [];
+        var kind = tags.indexOf("定植") >= 0 ? "定植" : tags.indexOf("播種") >= 0 ? "播種" : "";
+        if (!kind || !Array.isArray(e.rows)) return;
+        var crop = e.crop || {};
+        var pieces = [];
+        e.rows.forEach(function (bed) {
+          var rs = (e.ranges && e.ranges[bed]) || [[0, 100]];
+          rs.forEach(function (r, k) { pieces.push({ bed: bed, k: k, from: Number(r[0]), to: Number(r[1]) }); });
+        });
+        // 数量：定植・播種の数量で単位が株なら株数へ。畝・範囲が複数で「合計」のときはメモに残す
+        var qtyForKind = e.qty != null && (!e.qtyFor || e.qtyFor === kind);
+        pieces.forEach(function (pc) {
+          var key = id + "|" + pc.bed + (pc.k ? "|" + (pc.k + 1) : "");
+          var oldKey = id + "|" + pc.bed + "|" + pc.from + "-" + pc.to;   // 以前の形
+          if (done[key] || done[oldKey] || skip[key] || skip[oldKey]) return;
+          var cname = crop.cropName || "";
+          var dup = null;
+          if (cname) (plantings || []).some(function (p) {
+            if (p.ridgeId === pc.bed && shortCrop(p.cropName) === shortCrop(cname) && p.plantDate && e.date &&
+                dayDiff(p.plantDate, e.date) <= 14 && pFrom(p) < pc.to && pc.from < pTo(p)) { dup = p; return true; }
+            return false;
+          });
+          var count = "", qtyNote = "";
+          if (qtyForKind) {
+            if (pieces.length === 1 || e.qtyPer === "each") {
+              if (e.unit === "株") count = String(e.qty); else qtyNote = e.qty + (e.unit || "");
+            } else qtyNote = "合計" + e.qty + (e.unit || "") + "（" + pieces.length + "か所）";
+          }
+          out.push({ key: key, journalId: id, date: e.date, kind: kind, ridgeId: pc.bed, from: pc.from, to: pc.to,
+            cropName: cname, variety: crop.variety || "", count: count, qtyNote: qtyNote, title: e.title || "",
+            dupOf: dup ? (dup.cropName + "（" + dup.plantDate + "植付・" + pFrom(dup) + "〜" + pTo(dup) + "%）") : "" });
+        });
+      });
+    });
+    return out.sort(function (a, b) { return (a.date + a.ridgeId).localeCompare(b.date + b.ridgeId); });
+  }
+  // 「外す」の目印をクラウドの保存場所の名前にするとき、使えない文字（. # $ [ ] /）を逃がす
+  function encodeIgnoreKey(k) { return encodeURIComponent(k).replace(/\./g, "%2E"); }
+  function decodeIgnoreKey(k) { try { return decodeURIComponent(k); } catch (e) { return k; } }
+  // 畝ID → 「北畝1」（畝番号と ID は逆順：F1R6 = 北側 畝1）
+  function bedName(id) { return (String(id).charAt(1) === "1" ? "北畝" : "南畝") + (7 - Number(String(id).split("R")[1])); }
+
   var api = {
     todayStr: todayStr, pFrom: pFrom, pTo: pTo, shortCrop: shortCrop,
-    activeOn: activeOn, isOverdue: isOverdue, isLongNoHarvest: isLongNoHarvest, activeList: activeList, cropsOn: cropsOn
+    activeOn: activeOn, isOverdue: isOverdue, isLongNoHarvest: isLongNoHarvest, activeList: activeList, cropsOn: cropsOn,
+    SPRAY_TODO: SPRAY_TODO, importCandidates: importCandidates, encodeIgnoreKey: encodeIgnoreKey, decodeIgnoreKey: decodeIgnoreKey,
+    bedName: bedName
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FarmCommon = api;

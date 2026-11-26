@@ -209,6 +209,19 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   - 回数：本剤回数と「○○を含む農薬の総使用回数」（成分ごと）を別々に数える
 - 畝番号は本体と同じ対応（`bedNo = 7 - Rの番号`、F1R6＝畝1）
 
+## 入口ページ（index.html）— 2026-11-27
+
+GitHub Pages のいちばん上（…/farm-management/）は入口ページ。ログイン後に farmData・journal・importIgnored と
+各世代バックアップの最新1件（backups / journalBackups / pesticideBackups を limitToLast(1)）を**読むだけ**で集めて表示する。
+- やること：取り込み待ちの定植・播種（FarmCommon.importCandidates）／状態の更新が必要な作付け（isOverdue・isLongNoHarvest）／
+  農薬管理へ未記入の防除（本文の FarmCommon.SPRAY_TODO）。各カードから本体の該当タブ（#input・#history など）や各ページへ
+- バックアップの最終日、日誌の書き出し日（localStorage journalLastExport）
+- タブレット用の作付けファイル：本体のエクスポートと同じ形を作る（localStorage tabletPlantingsAt と lastExport を記録）。
+  作ったあとに farmData.lastUpdated が新しければ作り直しを促す
+- 今の畑：12本の畝の今の作物（FarmCommon.cropsOn）。画面に戻ったら読み直す
+- クラウドには一切書き込まない。本体は `#map|#input|#history|#warnings|#plan|#guide|#data` でタブを指定して開ける
+- 本体・日誌・農薬管理の上に「🏠 入口」リンク。以前の index.html（本体へ移動するだけ）は backup_20261127 にある
+
 ## 共通の決まり（farm-common.js）— 2026-11-27
 
 「その日に植わっている作物」の判定は **farm-common.js（`FarmCommon`）だけ**に置く。本体（圃場マップ）・journal.html（cropsOn）・
@@ -217,6 +230,8 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
 - 各ページは `<script src="farm-common.js">`（field は `../farm-common.js`）。**GitHub に上げるときは farm-common.js も一緒に上げる**（無いと本体・日誌・農薬管理が動かない）
 - field/build.js が hatake.html に埋め込む。hatake.html には作った日時（版）が出る
 - `isLongNoHarvest`：収穫予定日が空のまま栽培中で6か月以上（farm-status が状態の更新が必要な作付けとして出す）
+- ほかに `importCandidates`（取り込み候補。本体と入口ページで共通）・`SPRAY_TODO`（防除の印。日誌・タブレット・入口で共通）・
+  `encodeIgnoreKey`/`decodeIgnoreKey`・`bedName`（F1R6→北畝1）。説明書きにも「firebase」の語を書かない（タブレット版の点検で外部参照と区別するため）
 
 ## 世代バックアップ（日誌・農薬管理）— 2026-11-27
 - journal.html：ログイン時に `ensureJournalBackup()` → users/{uid}/journalBackups/{日付}（写真を除く文字だけ、1日1回、30日分）。

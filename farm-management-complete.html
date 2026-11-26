@@ -135,8 +135,10 @@
     const _todayStr = todayStr();
     const _thisYear = new Date().getFullYear();
 
+    // 住所の後ろの #input などで開くタブを選べる（入口ページ index.html から直接開くため）
+    const _hashTab = (location.hash || '').slice(1);
     let appState = {
-      tab: 'map',
+      tab: ['map', 'input', 'history', 'warnings', 'plan', 'guide', 'data'].includes(_hashTab) ? _hashTab : 'map',
       plantings: [],
       showForm: false,
       editId: null,
@@ -969,50 +971,14 @@
     const IMPORT_IGNORE_KEY = 'farmImportIgnored';
     function importIgnored() { try { return JSON.parse(localStorage.getItem(IMPORT_IGNORE_KEY) || '[]'); } catch(e) { return []; } }
     // Firebase のキーに使えない文字（. # $ [ ] /）を逃がす
-    function encodeIgnoreKey(k) { return encodeURIComponent(k).replace(/\./g, '%2E'); }
-    function decodeIgnoreKey(k) { try { return decodeURIComponent(k); } catch(e) { return k; } }
+    function encodeIgnoreKey(k) { return FarmCommon.encodeIgnoreKey(k); }   // 共通の決まり（入口ページと同じ）
+    function decodeIgnoreKey(k) { return FarmCommon.decodeIgnoreKey(k); }
     // 取り込みの目印（sourceJournalKey）は「日誌の番号|畝」。同じ日誌・同じ畝に範囲が2つ以上あるときだけ「|2」「|3」…を付ける。
     // 範囲を含めないので、日誌で範囲を直しても別の候補として出直さない。以前の形「番号|畝|始-終」も取り込み済みとして扱う。
     // 同じ畝・同じ作物・植付日が前後14日以内・場所が重なる作付けがあれば dupOf に入れて「登録済みかも」と知らせる。
     function buildImportCandidates(journal, plantings, ignored) {
-      const done = new Set((plantings || []).map(p => p.sourceJournalKey).filter(Boolean));
-      const skip = new Set(ignored || []);
-      const baseName = n => String(n || '').split(/[（(]/)[0].trim();
-      const dayDiff = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
-      const out = [];
-      Object.values(journal || {}).forEach(month => Object.entries(month || {}).forEach(([id, e]) => {
-        if (!e || e.via !== 'field') return;
-        const tags = e.tags || [];
-        const kind = tags.includes('定植') ? '定植' : tags.includes('播種') ? '播種' : '';
-        if (!kind || !Array.isArray(e.rows)) return;
-        const crop = e.crop || {};
-        const pieces = [];
-        e.rows.forEach(bed => {
-          const rs = (e.ranges && e.ranges[bed]) || [[0, 100]];
-          rs.forEach((r, k) => pieces.push({ bed, k, from: Number(r[0]), to: Number(r[1]) }));
-        });
-        // 数量：定植・播種の数量で単位が株なら株数へ。畝・範囲が複数で「合計」のときはメモに残す
-        const qtyForKind = e.qty != null && (!e.qtyFor || e.qtyFor === kind);
-        pieces.forEach(pc => {
-          const key = id + '|' + pc.bed + (pc.k ? '|' + (pc.k + 1) : '');
-          const oldKey = id + '|' + pc.bed + '|' + pc.from + '-' + pc.to;   // 以前の形
-          if (done.has(key) || done.has(oldKey) || skip.has(key) || skip.has(oldKey)) return;
-          const cname = crop.cropName || '';
-          const dup = cname ? (plantings || []).find(p => p.ridgeId === pc.bed && baseName(p.cropName) === baseName(cname) &&
-            p.plantDate && e.date && dayDiff(p.plantDate, e.date) <= 14 &&
-            (p.from == null ? 0 : +p.from) < pc.to && pc.from < (p.to == null ? 100 : +p.to)) : null;
-          let count = '', qtyNote = '';
-          if (qtyForKind) {
-            if (pieces.length === 1 || e.qtyPer === 'each') {
-              if (e.unit === '株') count = String(e.qty); else qtyNote = e.qty + (e.unit || '');
-            } else qtyNote = '合計' + e.qty + (e.unit || '') + '（' + pieces.length + 'か所）';
-          }
-          out.push({ key, journalId: id, date: e.date, kind, ridgeId: pc.bed, from: pc.from, to: pc.to,
-            cropName: cname, variety: crop.variety || '', count, qtyNote, title: e.title || '',
-            dupOf: dup ? (dup.cropName + '（' + dup.plantDate + '植付・' + (dup.from ?? 0) + '〜' + (dup.to ?? 100) + '%）') : '' });
-        });
-      }));
-      return out.sort((a, b) => (a.date + a.ridgeId).localeCompare(b.date + b.ridgeId));
+      // 判定は共通の決まり farm-common.js（FarmCommon.importCandidates）。入口ページと同じ数え方にするため
+      return FarmCommon.importCandidates(journal, plantings, ignored);
     }
     function plantingFromCandidate(c, id) {
       const m = parseInt((c.date || '').substring(5, 7));
@@ -1256,6 +1222,7 @@
               <button onclick="appState.tab='plan';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='plan'?'bg-indigo-600 text-white':'bg-white text-indigo-700 border border-indigo-300'}">📅 作付け計画</button>
               <button onclick="appState.tab='guide';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='guide'?'bg-green-600 text-white':'bg-white text-gray-700'}">📚 輪作ガイド</button>
               <button onclick="appState.tab='data';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='data'?'bg-green-600 text-white':'bg-white text-gray-700'}">💾 データ管理</button>
+              <a href="index.html" class="px-4 py-2 rounded-lg font-semibold text-sm bg-white text-gray-700">🏠 入口</a>
               <a href="journal.html" class="px-4 py-2 rounded-lg font-semibold text-sm bg-white text-gray-700">📓 日誌</a>
               <a href="pesticide.html" class="px-4 py-2 rounded-lg font-semibold text-sm bg-white text-gray-700">🧪 農薬</a>
             </div>
