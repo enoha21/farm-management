@@ -203,6 +203,9 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 
 ## 畑の現場入力（field/）— 2026-11 試作・通信なし版
 
+> **field/ は手元だけで使う（.gitignore 済み・GitHub に上げない）。** 公開サイトに載せないため。
+> `tools/farm-status.js`・`tools/check-instruction.js` は `field/core.js` を読むので、手元の field/ がある環境でだけ動く。
+
 - 古いタブレット（FZ-L1、Android 8.1）を**ネットに出さない**運用のための別ページ。Firebase も外部ファイルも使わない
   - `field/index.html`（画面の元）＋ `field/core.js`（画面に依存しない処理）
   - `node field/build.js` で1ファイル版 `field/hatake.html` を作る（core.js を埋め込み、通信禁止の CSP を入れる）。タブレットに入れるのはこれだけ
