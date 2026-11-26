@@ -10,6 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="farm-common.js"></script>
 <style>
 :root{
   --paper:#F8F9F1; --card:#FFFFFF; --dot:#E2E9D3; --rule:#DDE4D0; --band:#ECF3E0; --bud:#F4F8EC;
@@ -287,6 +288,25 @@ const state = {
 let auth, db;
 const base = () => `users/${state.uid}/${NODE}`;
 
+/* ---------- 世代バックアップ（1日1回・30日分）----------
+   農園アプリ本体の ensureDailyBackup と同じ考え方。users/{uid}/pesticideBackups/{YYYY-MM-DD} に
+   その日最初の農薬管理のデータ（手持ち・購入・散布）を退避する。30日より古い世代は削除 */
+const PESTICIDE_BACKUP_KEEP_DAYS = 30;
+async function ensurePesticideBackup(){
+  try{
+    const key = new Date().toLocaleDateString("sv-SE");
+    const ref = db.ref(`users/${state.uid}/pesticideBackups`);
+    const done = (await ref.child(key).child("savedAt").once("value")).val();
+    if (done) return;
+    const data = (await db.ref(base()).once("value")).val() || {};
+    await ref.child(key).transaction(cur => cur !== null ? cur : { data, savedAt: new Date().toISOString() });
+    const cutoff = new Date(Date.now() - PESTICIDE_BACKUP_KEEP_DAYS * 86400000).toLocaleDateString("sv-SE");
+    const old = await ref.orderByKey().endAt(cutoff).once("value");
+    const rm = []; old.forEach(c => { if (c.key < cutoff) rm.push(c.ref.remove()); });
+    await Promise.all(rm);
+  } catch (e) { console.warn("農薬管理の世代バックアップでエラー:", e); }
+}
+
 /* ---------- 登録データの解釈 ---------- */
 const isSpreader = p => p && /展着剤/.test(p.type);
 // 液体はml。フロアブルは登録上「〜水和剤」なので製品名も見る
@@ -330,14 +350,11 @@ const cropMatches = (appCrop, cropName) => {
 };
 
 /* ---------- 作付け ---------- */
+// その日にその畝に植わっている作付け（北から順）。
+// 判定は共通の決まり farm-common.js（FarmCommon.activeList）だけに置く（本体・日誌・タブレットと同じ）
 function plantingsOn(ridgeId, day){
-  return state.plantings.filter(p => {
-    if (!p || p.ridgeId !== ridgeId || !p.cropName || p.status === "failed") return false;
-    const s = (p.plantDate || "").slice(0, 10), e = (p.harvestDate || "").slice(0, 10);
-    if (s && day < s) return false;
-    if (p.status === "completed" && e && day > e) return false;
-    return true;
-  });
+  return FarmCommon.activeList(state.plantings, ridgeId, day)
+    .slice().sort((a, b) => FarmCommon.pFrom(a) - FarmCommon.pFrom(b));
 }
 
 /* ---------- 回数・収穫可能日の計算 ---------- */
@@ -391,6 +408,7 @@ function boot(){
       $("#app").style.display = "block";
       $("#who").innerHTML = `<span>${esc(u.email || u.displayName || "")}</span> <button class="ghost" id="logout">ログアウト</button>`;
       $("#logout").addEventListener("click", () => auth.signOut());
+      ensurePesticideBackup();
       await loadAll();
     } else {
       state.uid = null;

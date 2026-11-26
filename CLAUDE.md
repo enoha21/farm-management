@@ -209,6 +209,22 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   - 回数：本剤回数と「○○を含む農薬の総使用回数」（成分ごと）を別々に数える
 - 畝番号は本体と同じ対応（`bedNo = 7 - Rの番号`、F1R6＝畝1）
 
+## 共通の決まり（farm-common.js）— 2026-11-27
+
+「その日に植わっている作物」の判定は **farm-common.js（`FarmCommon`）だけ**に置く。本体（圃場マップ）・journal.html（cropsOn）・
+pesticide.html（plantingsOn）・field/core.js（Node では require、ブラウザでは window.FarmCommon）・tools/ がこれを使う。
+判定を変えるときはここだけを直す（以前は4通りあって結果が食い違っていた）。個人情報は入れない（公開リポジトリ）。
+- 各ページは `<script src="farm-common.js">`（field は `../farm-common.js`）。**GitHub に上げるときは farm-common.js も一緒に上げる**（無いと本体・日誌・農薬管理が動かない）
+- field/build.js が hatake.html に埋め込む。hatake.html には作った日時（版）が出る
+- `isLongNoHarvest`：収穫予定日が空のまま栽培中で6か月以上（farm-status が状態の更新が必要な作付けとして出す）
+
+## 世代バックアップ（日誌・農薬管理）— 2026-11-27
+- journal.html：ログイン時に `ensureJournalBackup()` → users/{uid}/journalBackups/{日付}（写真を除く文字だけ、1日1回、30日分）。
+  「最後に書き出した日」（localStorage journalLastExport）を表示し、30日超で注意
+- pesticide.html：ログイン時に `ensurePesticideBackup()` → users/{uid}/pesticideBackups/{日付}（1日1回、30日分）
+- 本体の取り込みの「外す」は users/{uid}/importIgnored/{キー} にも保存（farmData とは別の場所なので作付けの保存で消えない）
+- Firebase のセキュリティルールが users/{uid} 以下の新しい場所への書き込みを許しているかは、コンソールで未確認
+
 ## 畑の現場入力（field/）— 2026-11 試作・通信なし版
 
 > **field/ は手元だけで使う（.gitignore 済み・GitHub に上げない）。** 公開サイトに載せないため。
@@ -260,7 +276,12 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   記録に `crop:{cropName, variety, kind}`。作付けファイルの plans も読み込む（`parsePlans`）。作業指示書の項目にも `cropName`・`variety` を書ける
 - 本体の「作付け入力」タブ上部「現場の定植・播種を取り込む」→「日誌から探す」で、日誌の `via:"field"` かつ定植/播種の記録を候補にする
   （`buildImportCandidates`：日誌1件×畝×範囲、`plantingFromCandidate`：科は findFamily、季節は3〜9月=春夏）。
-  登録した作付けに `sourceJournalKey`（日誌id|畝|from-to）を残して二重登録を防ぐ。「外す」は localStorage `farmImportIgnored`
+  登録した作付けに `sourceJournalKey`（日誌id|畝、同じ畝の2か所目以降は |2…。以前の形 id|畝|from-to も取り込み済みとして扱う）を残して二重登録を防ぐ。
+  同じ畝・同じ作物・前後14日・場所が重なる作付けがあれば「登録済みかも」（dupOf）。「外す」は localStorage と users/{uid}/importIgnored
+- 読み込み時の科の付け直し（normalizeFamilies）は appState.familyNotice に一覧を残し、画面の上で知らせる
+- 現場入力：画面に戻ると作業日を今日に（自分で変えた日は残す）、今日以外は「○月○日（曜日）の記録です」。
+  前に読み込んだ指示書は field.instHistory に10件まで残し、ファイルにしていない結果は書き出しに全部入れる（instructionResults は配列）
+- farm-status：instructionResults は配列も読む。30日より古い指示書は「前回」として扱わない。作業指示書は `作業指示書_YYYYMMDD.json`（以前の _MMDD も読む）
 - 現場から作付け（farmData）へは直接書かない方針は変えない（画面で確かめて人が登録する）
 - 取り込みのカードで範囲（％）も直せる（0〜100・始まり<終わりを確認）
 - 作業指示書の項目に `ranges:{畝ID:[[from,to]]}` を書ける。定植・播種の項目は現場で「終わった（確かめて記録）」→

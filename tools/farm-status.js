@@ -24,12 +24,18 @@ const p = s => out.push(s);
 out.push(`農園の状況（基準日 ${today}）  拠点：${base}`);
 
 // ---- 指示書 ----
+// 作業指示書_YYYYMMDD.json（年つき・推奨）と、以前の 作業指示書_MMDD.json の両方を読む
 const insts = list("指示書", /^作業指示書_.*\.json$/i);
 const lastInstFile = insts[insts.length - 1];
 const inst = lastInstFile ? C.parseInstruction(readJson(lastInstFile.path)) : null;
 h("前回の作業指示書");
+// 指示書の日付：id が YYYY-MM-DD ならそれ、なければファイルの更新日時。30日より古ければ「前回」として扱わない
+const instDate = inst ? (/^\d{4}-\d{2}-\d{2}/.test(inst.id) ? inst.id.slice(0, 10) : new Date(lastInstFile.mtime).toLocaleDateString("sv-SE")) : "";
+const instAge = inst ? Math.floor((new Date(today) - new Date(instDate)) / 86400000) : 0;
+const instOld = inst && instAge > 30;
 if (!inst) p(lastInstFile ? `${lastInstFile.name}：読めませんでした` : "指示書\\ にファイルがありません");
-else p(`${lastInstFile.name}「${inst.title}」（id: ${inst.id}、${inst.sections.reduce((a, s) => a + s.items.length, 0)} 項目）`);
+else p(`${lastInstFile.name}「${inst.title}」（id: ${inst.id}、${inst.sections.reduce((a, s) => a + s.items.length, 0)} 項目・${instDate}・${instAge} 日前）` +
+  (instOld ? "\n  ★30日より古いので「前回」としては扱わない（下の積み残しは参考）" : ""));
 
 // ---- 現場の記録（タブレットの書き出し） ----
 const fieldFiles = list("現場の記録", /\.json$/i);
@@ -39,18 +45,20 @@ fieldFiles.forEach(f => {
   const d = readJson(f.path);
   if (!d || d.app !== "farm-journal") return;
   Object.values(d.journal || {}).forEach(m => Object.entries(m || {}).forEach(([id, e]) => { entries[id] = e; }));
-  const r = d.instructionResults;
-  if (r && r.id && Array.isArray(r.items)) {
+  // instructionResults は1つの指示書（以前の形）か、複数の指示書の配列
+  const rs = Array.isArray(d.instructionResults) ? d.instructionResults : (d.instructionResults ? [d.instructionResults] : []);
+  rs.forEach(r => {
+    if (!r || !r.id || !Array.isArray(r.items)) return;
     results[r.id] = results[r.id] || {};
     r.items.forEach(it => {
       // 未着手(todo)は、前のファイルの結果を消さない
       if (it.status === "todo" && results[r.id][it.id]) return;
       results[r.id][it.id] = { status: it.status, at: it.at, file: f.name };
     });
-  }
+  });
 });
 
-h("前回の指示書の結果（積み残し）");
+h(instOld ? "前回の指示書の結果（古い指示書なので参考）" : "前回の指示書の結果（積み残し）");
 if (!inst) p("（指示書がないので省略）");
 else {
   const res = results[inst.id] || {};
@@ -105,6 +113,13 @@ else {
   // 収穫予定日を過ぎて「栽培中」のまま → 本体で状態を更新してもらう
   const bedName = id => (id[1] === "1" ? "北畝" : "南畝") + (7 - Number(id[3]));
   const overdue = plantings.filter(x => C.isOverdue(x, today));
+  // 収穫予定日が空のまま「栽培中」で、植えてから6か月以上（共通の決まり farm-common.js の isLongNoHarvest）
+  const FC = require(path.join(base, "farm-common.js"));
+  const noHarvest = plantings.filter(x => FC.isLongNoHarvest(x, today, 6));
+  if (noHarvest.length) {
+    h("収穫予定日が空のまま「栽培中」の作付け（植えて6か月以上）");
+    noHarvest.forEach(x => p(`  - ${bedName(x.ridgeId)} ${x.cropName}（${x.from}-${x.to}%・${x.plantDate}植付）：続いているなら収穫予定日を入れる／終わったなら収穫済に`));
+  }
   if (overdue.length) {
     h("状態の更新が必要な作付け（収穫予定日を過ぎて「栽培中」のまま）");
     overdue.forEach(x => {

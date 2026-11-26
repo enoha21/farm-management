@@ -8,6 +8,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="farm-common.js"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
@@ -358,17 +359,22 @@
 
     // 登録済みの記録で科が「その他」のものを、今の作物一覧で付け直す（作物一覧に名前を足したときのため）。
     // 画面の中だけで直し、次に保存したときにクラウドへ反映される。手で選んだ科（その他以外）は変えない。
+    // 付け直した内容は appState.familyNotice に「作物名 → 科」の一覧で残し、画面の上で知らせる。
     function normalizeFamilies() {
       let n = 0;
+      const changes = {};
       const fix = (p) => {
         if (!p || !p.cropName || (p.cropFamily && p.cropFamily !== 'その他')) return p;
         const fam = findFamily(p.cropName);
         if (fam === 'その他') return p;
         n++;
+        const k = p.cropName + ' → ' + fam;
+        changes[k] = (changes[k] || 0) + 1;
         return Object.assign({}, p, { cropFamily: fam });
       };
       appState.plantings = (appState.plantings || []).map(fix);
       appState.plans = (appState.plans || []).map(fix);
+      if (n) appState.familyNotice = { count: n, list: Object.keys(changes).map(k => k + (changes[k] > 1 ? '（' + changes[k] + '件）' : '')) };
       return n;
     }
 
@@ -962,9 +968,17 @@
     // 登録済みかは planting.sourceJournalKey で判定（同じ候補を二重に登録しない）。
     const IMPORT_IGNORE_KEY = 'farmImportIgnored';
     function importIgnored() { try { return JSON.parse(localStorage.getItem(IMPORT_IGNORE_KEY) || '[]'); } catch(e) { return []; } }
+    // Firebase のキーに使えない文字（. # $ [ ] /）を逃がす
+    function encodeIgnoreKey(k) { return encodeURIComponent(k).replace(/\./g, '%2E'); }
+    function decodeIgnoreKey(k) { try { return decodeURIComponent(k); } catch(e) { return k; } }
+    // 取り込みの目印（sourceJournalKey）は「日誌の番号|畝」。同じ日誌・同じ畝に範囲が2つ以上あるときだけ「|2」「|3」…を付ける。
+    // 範囲を含めないので、日誌で範囲を直しても別の候補として出直さない。以前の形「番号|畝|始-終」も取り込み済みとして扱う。
+    // 同じ畝・同じ作物・植付日が前後14日以内・場所が重なる作付けがあれば dupOf に入れて「登録済みかも」と知らせる。
     function buildImportCandidates(journal, plantings, ignored) {
       const done = new Set((plantings || []).map(p => p.sourceJournalKey).filter(Boolean));
       const skip = new Set(ignored || []);
+      const baseName = n => String(n || '').split(/[（(]/)[0].trim();
+      const dayDiff = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
       const out = [];
       Object.values(journal || {}).forEach(month => Object.entries(month || {}).forEach(([id, e]) => {
         if (!e || e.via !== 'field') return;
@@ -975,13 +989,18 @@
         const pieces = [];
         e.rows.forEach(bed => {
           const rs = (e.ranges && e.ranges[bed]) || [[0, 100]];
-          rs.forEach(r => pieces.push({ bed, from: Number(r[0]), to: Number(r[1]) }));
+          rs.forEach((r, k) => pieces.push({ bed, k, from: Number(r[0]), to: Number(r[1]) }));
         });
         // 数量：定植・播種の数量で単位が株なら株数へ。畝・範囲が複数で「合計」のときはメモに残す
         const qtyForKind = e.qty != null && (!e.qtyFor || e.qtyFor === kind);
         pieces.forEach(pc => {
-          const key = id + '|' + pc.bed + '|' + pc.from + '-' + pc.to;
-          if (done.has(key) || skip.has(key)) return;
+          const key = id + '|' + pc.bed + (pc.k ? '|' + (pc.k + 1) : '');
+          const oldKey = id + '|' + pc.bed + '|' + pc.from + '-' + pc.to;   // 以前の形
+          if (done.has(key) || done.has(oldKey) || skip.has(key) || skip.has(oldKey)) return;
+          const cname = crop.cropName || '';
+          const dup = cname ? (plantings || []).find(p => p.ridgeId === pc.bed && baseName(p.cropName) === baseName(cname) &&
+            p.plantDate && e.date && dayDiff(p.plantDate, e.date) <= 14 &&
+            (p.from == null ? 0 : +p.from) < pc.to && pc.from < (p.to == null ? 100 : +p.to)) : null;
           let count = '', qtyNote = '';
           if (qtyForKind) {
             if (pieces.length === 1 || e.qtyPer === 'each') {
@@ -989,7 +1008,8 @@
             } else qtyNote = '合計' + e.qty + (e.unit || '') + '（' + pieces.length + 'か所）';
           }
           out.push({ key, journalId: id, date: e.date, kind, ridgeId: pc.bed, from: pc.from, to: pc.to,
-            cropName: crop.cropName || '', variety: crop.variety || '', count, qtyNote, title: e.title || '' });
+            cropName: cname, variety: crop.variety || '', count, qtyNote, title: e.title || '',
+            dupOf: dup ? (dup.cropName + '（' + dup.plantDate + '植付・' + (dup.from ?? 0) + '〜' + (dup.to ?? 100) + '%）') : '' });
         });
       }));
       return out.sort((a, b) => (a.date + a.ridgeId).localeCompare(b.date + b.ridgeId));
@@ -1013,7 +1033,10 @@
       appState.importMsg = '日誌を読んでいます…'; render();
       try {
         const snap = await firebaseDb.ref('users/' + currentUser.uid + '/journal').once('value');
-        appState.importRows = buildImportCandidates(snap.val(), appState.plantings, importIgnored());
+        // 「外す」はクラウド（users/{uid}/importIgnored）にも保存しているので、どの端末でも同じになる
+        let cloudIgnored = [];
+        try { cloudIgnored = Object.keys((await firebaseDb.ref('users/' + currentUser.uid + '/importIgnored').once('value')).val() || {}).map(decodeIgnoreKey); } catch(e) {}
+        appState.importRows = buildImportCandidates(snap.val(), appState.plantings, importIgnored().concat(cloudIgnored));
         appState.importMsg = appState.importRows.length ? '' : '取り込む定植・播種はありません';
       } catch(e) { appState.importMsg = '日誌を読めませんでした：' + e.message; }
       render();
@@ -1039,6 +1062,8 @@
       if (!confirm('この候補を取り込まずに一覧から外します（この端末では次から出ません）。よろしいですか。')) return;
       const list = importIgnored(); list.push(c.key);
       try { localStorage.setItem(IMPORT_IGNORE_KEY, JSON.stringify(list)); } catch(e) {}
+      // クラウドにも残す（farmData とは別の場所なので、作付けの保存で消えない）
+      if (firebaseDb && currentUser) firebaseDb.ref('users/' + currentUser.uid + '/importIgnored/' + encodeIgnoreKey(c.key)).set(true).catch(() => {});
       appState.importRows.splice(i, 1);
       render();
     }
@@ -1236,9 +1261,20 @@
             </div>
       `;
 
+      // 科を付け直したときの知らせ（作物一覧に名前を足したため。次の保存でクラウドに反映される）
+      if (appState.familyNotice) {
+        html += '<div class="bg-yellow-50 border border-yellow-300 rounded-lg p-3 mb-3 text-sm">' +
+          '<div class="flex justify-between items-start gap-2"><b>科を付け直しました（' + appState.familyNotice.count + '件）</b>' +
+          '<button class="btn btn-gray" onclick="appState.familyNotice=null;render()" aria-label="閉じる">×</button></div>' +
+          '<div class="mt-1">' + appState.familyNotice.list.map(escHtml).join('／') + '</div>' +
+          '<div class="text-xs text-gray-600 mt-1">科が「その他」だった作付けを、作物一覧で判定し直しました。連作の点検の対象になります。次に何かを保存したときにクラウドへ反映されます。</div></div>';
+      }
+
       // 圃場マップタブ
       if (appState.tab === 'map') {
-        const activeRidgeIds = new Set(appState.plantings.filter(p => p.status === 'active').map(p => p.ridgeId));
+        // 今植わっている作物の判定は共通の決まり farm-common.js（日誌・農薬管理・タブレットと同じ）
+        const nowCrops = RIDGES.flatMap(r => FarmCommon.activeList(appState.plantings, r.id, todayStr()));
+        const activeRidgeIds = new Set(nowCrops.map(p => p.ridgeId));
         const emptyRidges = RIDGES.filter(r => !activeRidgeIds.has(r.id));
         const totalRidges = RIDGES.length;
         html += `
@@ -1253,7 +1289,7 @@
               <div class="text-xs text-gray-500">空き畝</div>
             </div>
             <div class="text-center px-4 py-2 bg-blue-50 rounded-lg">
-              <div class="text-2xl font-bold text-blue-700">${appState.plantings.filter(p=>p.status==='active').length}</div>
+              <div class="text-2xl font-bold text-blue-700">${nowCrops.length}</div>
               <div class="text-xs text-gray-500">栽培中の作物</div>
             </div>
           </div>
@@ -1280,7 +1316,7 @@
               </div>`;
 
             fieldRidges.forEach(ridge => {
-              const crops = appState.plantings.filter(p => p.ridgeId === ridge.id && p.status === 'active');
+              const crops = FarmCommon.activeList(appState.plantings, ridge.id, todayStr());
               const hasWarn = activeRidges.has(ridge.id);
               const isEmpty = crops.length === 0;
 
@@ -1347,7 +1383,7 @@
                 <div class="flex-1 flex gap-4">
             `;
             fieldRidges.forEach(ridge => {
-              const crops = appState.plantings.filter(p => p.ridgeId === ridge.id && p.status === 'active');
+              const crops = FarmCommon.activeList(appState.plantings, ridge.id, todayStr());
               const hasWarn = activeRidges.has(ridge.id);
               html += `<div class="flex-1 rounded overflow-hidden border-2 ${hasWarn?'border-red-500':'border-gray-300'}" style="min-width:0;display:flex;flex-direction:column">
                 <div class="text-center text-sm font-bold py-2 ${hasWarn?'bg-red-100 text-red-700':'bg-amber-50 text-gray-700'}">
@@ -1383,6 +1419,7 @@
             '<div class="font-bold">' + escHtml(c.date) + '　' + escHtml(c.kind) + '　' + escHtml(fieldName) + ' 畝' + (r ? r.no : '?') +
               '　<span class="text-gray-600">' + c.from + '〜' + c.to + '%（約' + (Math.round(c.from * 0.9) / 10) + '〜' + (Math.round(c.to * 0.9) / 10) + 'm）</span></div>' +
             (c.qtyNote ? '<div class="text-xs text-gray-500 mt-1">数量：' + escHtml(c.qtyNote) + '</div>' : '') +
+            (c.dupOf ? '<div class="text-sm mt-1" style="color:#b45309;font-weight:bold">⚠ 登録済みかもしれません：' + escHtml(c.dupOf) + '（手入力や計画から先に登録していないか確かめて、同じなら「外す」）</div>' : '') +
             '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">' +
               '<label class="text-xs text-gray-500">作物名 *<input class="input" value="' + escHtml(c.cropName) + '" placeholder="例：トウモロコシ" onchange="appState.importRows[' + i + '].cropName=this.value"/></label>' +
               '<label class="text-xs text-gray-500">品種<input class="input" value="' + escHtml(c.variety) + '" placeholder="例：ゴールドラッシュ" onchange="appState.importRows[' + i + '].variety=this.value"/></label>' +

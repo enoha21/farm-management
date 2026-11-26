@@ -10,6 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="farm-common.js"></script>
 <style>
 :root{
   /* 若葉から起こした配色 */
@@ -335,6 +336,7 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
       <div class="bk-txt">
         <b>書き出す</b>
         <span>日誌と写真をまとめて1つのJSONファイルにします。保存先を選べます。</span>
+        <span id="bk-last" style="display:block;margin-top:4px;font-size:12px"></span>
       </div>
       <div class="bk-btns">
         <button class="ghost" id="ex-full">写真つきで書き出す</button>
@@ -439,6 +441,8 @@ function boot(){
         `<span>${esc(u.email || u.displayName || "")}</span>
          <button class="ghost" id="logout">ログアウト</button>`;
       $("#logout").addEventListener("click", ()=> auth.signOut());
+      ensureJournalBackup();
+      showLastExport();
       loadCrops();
       renderList(true);
     }else{
@@ -451,6 +455,34 @@ function boot(){
 }
 
 const base = () => `users/${state.uid}`;
+
+/* ---------- 世代バックアップ（1日1回・30日分。写真を除いた文字だけ）----------
+   農園アプリ本体の ensureDailyBackup と同じ考え方。users/{uid}/journalBackups/{YYYY-MM-DD} に
+   その日最初の日誌を退避する（transaction で同じ日は上書きしない）。30日より古い世代は削除 */
+const JOURNAL_BACKUP_KEEP_DAYS = 30;
+async function ensureJournalBackup(){
+  try{
+    const key = new Date().toLocaleDateString("sv-SE");
+    const ref = db.ref(`${base()}/journalBackups`);
+    const done = (await ref.child(key).child("savedAt").once("value")).val();
+    if(done) return;
+    const journal = (await db.ref(`${base()}/${CONFIG.journalNode}`).once("value")).val() || {};
+    await ref.child(key).transaction(cur => cur !== null ? cur : { journal, savedAt: new Date().toISOString() });
+    const cutoff = new Date(Date.now() - JOURNAL_BACKUP_KEEP_DAYS * 86400000).toLocaleDateString("sv-SE");
+    const old = await ref.orderByKey().endAt(cutoff).once("value");
+    const rm = []; old.forEach(c => { if(c.key < cutoff) rm.push(c.ref.remove()); });
+    await Promise.all(rm);
+  }catch(e){ console.warn("日誌の世代バックアップでエラー:", e); }
+}
+// 最後にファイルへ書き出した日（この端末）。30日を超えたら知らせる
+function showLastExport(){
+  const el = document.getElementById("bk-last"); if(!el) return;
+  let last = null; try{ last = localStorage.getItem("journalLastExport"); }catch(_){}
+  if(!last){ el.textContent = "この端末ではまだ書き出していません（毎日の自動バックアップはクラウドに30日分あります）"; el.style.color = "#a8550b"; return; }
+  const days = Math.floor((Date.now() - new Date(last)) / 86400000);
+  el.textContent = `最後に書き出した日：${last.slice(0,10)}（${days <= 0 ? "今日" : days + "日前"}）` + (days > 30 ? "　★30日を超えています。書き出してドライブに置いてください" : "");
+  el.style.color = days > 30 ? "#b3261e" : "";
+}
 
 /* ---------- 畝マップ ---------- */
 function uneNo(f, n){ return f.reverse ? (f.rows - n + 1) : n; }
@@ -548,36 +580,11 @@ async function loadCrops(){
   }
 }
 
-// 指定日にその畝で栽培中の作付けを返す（畝内の位置順）
-// その日に畝にあった作付け（field/core.js の activeOn・activeList と同じ決まり）
-//  - 収穫日は「予定」、状態が「実際」。「収穫済」「失敗」は収穫日が空なら終わり、今日以降の表示には出さない
-//  - 「栽培中」は今日以降の表示では予定日を過ぎても植わっているとみなす。ただし同じ場所に後から植えた作付けがあれば終わり
-//  - 収穫日が空で植えて1年超は出さない。過去の日付は日付で判定
+// 指定日にその畝で植わっている作物名（北から順）。
+// 判定は共通の決まり farm-common.js（FarmCommon.cropsOn）だけに置く（本体・農薬管理・タブレットと同じ）
 function cropsOn(ridgeId, day){
   if(!state.rawCrops) return [];
-  const now = day >= new Date().toLocaleDateString("sv-SE");
-  const pf = p => p.from == null ? 0 : Number(p.from), pt = p => p.to == null ? 100 : Number(p.to);
-  const same = state.rawCrops.filter(q=> q && q.ridgeId === ridgeId && q.cropName);
-  return same
-    .filter(p=>{
-      const s = (p.plantDate   || "").slice(0,10);
-      const e = (p.harvestDate || "").slice(0,10);
-      if(!s && !e) return false;
-      if(p.status === "completed" || p.status === "failed"){
-        if(!e || now) return false;
-      }
-      if(!e && s && (new Date(day) - new Date(s)) / 86400000 > 365) return false;
-      if(s && day < s) return false;   // まだ植えていない
-      if(e && day > e){                // 収穫予定日を過ぎた
-        if(!(now && (p.status === "active" || !p.status))) return false;
-        if(s && (new Date(day) - new Date(s)) / 86400000 > 365) return false;
-        // 同じ場所に後から植えた作付けがあれば、これは終わったもの
-        if(same.some(q=> q !== p && (q.plantDate||"") > s && (q.plantDate||"") <= day && pf(q) < pt(p) && pf(p) < pt(q))) return false;
-      }
-      return true;
-    })
-    .sort((a,b)=> (a.from ?? 0) - (b.from ?? 0))
-    .map(p=> p.cropName);
+  return FarmCommon.cropsOn(state.rawCrops, ridgeId, day);
 }
 
 function paintCrops(){
@@ -1104,6 +1111,8 @@ async function exportData(withPhotos){
       await w.write(blob);
       await w.close();
       bkMsg(`${handle.name} に保存しました（${n} 件・${mb(blob.size)}）`, "ok");
+      try{ localStorage.setItem("journalLastExport", new Date().toISOString()); }catch(_){}
+      showLastExport();
     }else{
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1111,6 +1120,8 @@ async function exportData(withPhotos){
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(()=> URL.revokeObjectURL(a.href), 10000);
       bkMsg(`${name} をダウンロードしました（${n} 件・${mb(blob.size)}）`, "ok");
+      try{ localStorage.setItem("journalLastExport", new Date().toISOString()); }catch(_){}
+      showLastExport();
     }
   }catch(e){
     bkMsg("書き出せませんでした：" + e.message, "err");
