@@ -10,94 +10,163 @@
 <script src="farm-common.js"></script>
 <!-- 農園の入口：作付け（本体）・日誌・農薬管理を読むだけで集め、「やること」と今の畑を1画面に出す。
      書き込むのは何もない（タブレット用の作付けファイルを作るボタンだけ、端末にファイルを保存する）。
-     判定は共通の決まり farm-common.js を使う（本体・日誌・農薬管理と同じ数え方） -->
+     判定は共通の決まり farm-common.js を使う（本体・日誌・農薬管理と同じ数え方）。
+     見た目：文字を減らし、絵と色で状態を出す。細かい説明は、タップで開く中にしまう -->
 <style>
 :root{
-  --paper:#F8F9F1; --card:#FFFFFF; --rule:#C9D3BA; --band:#ECF3E0;
-  --leaf:#3F6E35; --ink:#1F261C; --ink2:#414A3C; --ink3:#5E6857;
-  --warn:#9A4A0B; --warnbg:#FFF3E0; --err:#B3261E; --errbg:#FDECEA; --okbg:#E6F2E8;
-  --jp:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic",YuGothic,"Noto Sans JP",sans-serif;
+  --sky:#EAF6FF; --paper:#FBFAF3; --card:#FFFFFF; --line:#E2E6D6;
+  --leaf:#3E8E3A; --leafd:#2F6B2C; --leafbg:#E5F4DF;
+  --soil:#C79A6B; --soild:#9C7148; --soilbg:#F3E6D4;
+  --sun:#F2A516; --sunbg:#FFF3D6; --warn:#B85C00;
+  --ink:#24301F; --ink2:#5A6552;
+  --jp:"Hiragino Maru Gothic ProN","Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic",YuGothic,"Noto Sans JP",sans-serif;
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--paper);color:var(--ink);font-family:var(--jp);font-size:16px;line-height:1.6}
-.wrap{max-width:960px;margin:0 auto;padding:14px 16px 60px}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:3px solid var(--leaf);padding-bottom:8px;margin-bottom:14px}
-h1{margin:0;font-size:24px;font-weight:700;letter-spacing:.08em}
-.today{color:var(--ink2);font-size:15px}
-.who{margin-left:auto;font-size:13px;color:var(--ink2);display:flex;gap:8px;align-items:center}
-button,.btn{font:inherit;cursor:pointer;border:2px solid var(--rule);background:var(--card);border-radius:10px;padding:8px 14px;color:var(--ink);text-decoration:none;display:inline-block}
-.btn.go{background:var(--leaf);border-color:var(--leaf);color:#fff;font-weight:700}
-h2{font-size:18px;margin:22px 2px 8px;display:flex;align-items:center;gap:8px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
-.card{background:var(--card);border:2px solid var(--rule);border-radius:14px;padding:12px 14px}
-.card h3{margin:0 0 6px;font-size:16px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.num{font-size:28px;font-weight:700;line-height:1}
-.num.zero{color:var(--ink3)}
-.card.todo{border-color:var(--warn);background:var(--warnbg)}
-.card.ok{background:var(--okbg)}
-.card ul{margin:6px 0 8px;padding-left:1.2em;font-size:14px}
-.card li{margin:2px 0}
-.small{font-size:13px;color:var(--ink2)}
+html,body{margin:0;padding:0;background:var(--paper);color:var(--ink);font-family:var(--jp);font-size:16px;line-height:1.55}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px 60px}
+a{color:inherit}
+button,.btn{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 18px;text-decoration:none;display:inline-block;font-weight:700}
+.btn.go{background:var(--leaf);color:#fff;box-shadow:0 3px 0 var(--leafd)}
+.btn.go:active{transform:translateY(2px);box-shadow:0 1px 0 var(--leafd)}
+.btn.sub{background:#fff;color:var(--ink2);border:2px solid var(--line);padding:6px 14px;font-size:14px}
+
+/* 空と挨拶 */
+.hero{background:linear-gradient(180deg,#CDEBFF 0%,var(--sky) 60%,var(--paper) 100%);margin:0 -16px;padding:18px 20px 22px;position:relative;overflow:hidden}
+.hero .sun{position:absolute;right:18px;top:12px;font-size:46px;line-height:1}
+.hero .date{font-size:15px;color:var(--ink2);font-weight:700}
+.hero h1{margin:2px 0 0;font-size:26px;letter-spacing:.04em}
+.hero .msg{margin-top:10px;display:inline-flex;align-items:center;gap:10px;background:#fff;border-radius:999px;padding:8px 18px 8px 10px;font-weight:700;box-shadow:0 2px 8px rgba(0,60,0,.08)}
+.hero .msg .big{background:var(--sun);color:#fff;border-radius:999px;min-width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;padding:0 10px}
+.hero .msg.done .big{background:var(--leaf)}
+.who{position:absolute;right:16px;bottom:10px}
+
+h2{font-size:19px;margin:24px 2px 10px;display:flex;align-items:center;gap:8px}
+h2 .note{font-size:13px;color:var(--ink2);font-weight:400}
+
+/* やること：大きな絵のタイル。タップで中身を開く */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:start}
+.tile{background:var(--card);border-radius:20px;box-shadow:0 2px 10px rgba(40,70,20,.08);border:3px solid transparent}
+.tile summary{list-style:none;cursor:pointer;padding:14px 14px 12px;display:flex;align-items:center;gap:12px}
+.tile summary::-webkit-details-marker{display:none}
+.tile .ic{font-size:38px;line-height:1;width:58px;height:58px;border-radius:18px;display:flex;align-items:center;justify-content:center;background:var(--leafbg);flex:none}
+.tile .tt{font-weight:700;font-size:16px;line-height:1.3}
+.tile .st{font-size:13px;color:var(--ink2)}
+.tile .badge{margin-left:auto;min-width:36px;height:36px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px;padding:0 8px;flex:none}
+.tile.todo{border-color:var(--sun)}
+.tile.todo .ic{background:var(--sunbg)}
+.tile.todo .badge{background:var(--sun);color:#fff}
+.tile.ok .badge{background:var(--leafbg);color:var(--leaf)}
+.tile .body{padding:0 16px 14px;font-size:14px}
+.tile ul{margin:0 0 10px;padding:0;list-style:none}
+.tile li{padding:6px 0;border-top:1px dashed var(--line)}
+.tile li small{display:block;color:var(--ink2)}
+.tile[open] summary .st::after{content:"　▲ 閉じる"}
+.tile.todo:not([open]) summary .st::after{content:"　▼ 見る"}
 .warn{color:var(--warn);font-weight:700}
-.err{color:var(--err);font-weight:700}
-table.bk{width:100%;border-collapse:collapse;font-size:14px}
-table.bk td{border-top:1px solid var(--rule);padding:6px 4px;vertical-align:top}
-.field{background:var(--card);border:2px solid var(--rule);border-radius:14px;padding:10px;margin-bottom:10px}
-.fhead{display:flex;justify-content:space-between;font-size:13px;color:var(--ink3);margin-bottom:6px}
-.fhead b{color:var(--ink);font-size:15px}
-.beds{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.bed{border:2px solid var(--rule);border-radius:10px;padding:6px 4px;min-height:84px;font-size:13px;text-align:center}
-.bed b{display:block;font-size:15px;margin-bottom:2px}
-.bed.empty{color:var(--ink3);background:#FAFAF7}
-.links{display:flex;flex-wrap:wrap;gap:8px}
-.gate{background:var(--card);border:2px solid var(--rule);border-radius:14px;padding:16px;display:none}
-.notice{background:var(--errbg);color:var(--err);border-radius:10px;padding:10px 12px;margin:8px 0;display:none;font-weight:700}
-@media(max-width:560px){ .beds{grid-template-columns:repeat(3,1fr)} h1{font-size:21px} }
+
+/* 畑の絵：畝を土の帯で描き、作物を絵文字で置く（北が上・西が左） */
+.farm{background:linear-gradient(180deg,#D9EFC8,#CFE8B9);border-radius:22px;padding:12px 12px 14px;margin-bottom:12px;box-shadow:inset 0 0 0 3px #BFDDA6}
+.fhead{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--leafd);font-weight:700;margin:0 4px 8px}
+.fhead b{font-size:16px;color:var(--ink)}
+.beds{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.bedwrap{text-align:center}
+.bedno{font-size:13px;font-weight:700;color:var(--leafd);margin-bottom:3px}
+.bed{position:relative;height:190px;border-radius:14px;background:repeating-linear-gradient(180deg,var(--soil) 0 8px,#BE8F60 8px 10px);box-shadow:inset 0 -4px 0 var(--soild);overflow:hidden}
+.bed.empty{background:repeating-linear-gradient(180deg,#D8BC98 0 8px,#CFB089 8px 10px);box-shadow:inset 0 -4px 0 #B8976F}
+.bed .free{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#7A5634;font-weight:700;font-size:13px}
+.bed .free span{font-size:24px;opacity:.7}
+.seg{position:absolute;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;border:2px solid rgba(255,255,255,.85);padding:2px}
+.seg .e{font-size:24px;line-height:1.1}
+.seg .n{font-size:11px;font-weight:700;line-height:1.2;color:var(--ink);word-break:break-all}
+.seg.tiny .n{display:none}
+.seg.tiny .e{font-size:16px}
+.compass{font-size:12px;color:var(--leafd);text-align:center;margin-top:6px}
+.bedwrap{cursor:pointer}
+.bedwrap.sel .bed{outline:3px solid var(--sun);outline-offset:2px}
+.bedinfo{background:#fff;border-radius:14px;margin-top:8px;padding:8px 12px;font-size:14px;display:none}
+.bedinfo.on{display:block}
+.bedinfo b{color:var(--leafd)}
+
+/* 状態ランプ（バックアップ・タブレット） */
+.lamps{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.lamp{background:var(--card);border-radius:16px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 8px rgba(40,70,20,.06)}
+.lamp .dot{width:14px;height:14px;border-radius:50%;background:var(--leaf);flex:none;box-shadow:0 0 0 4px var(--leafbg)}
+.lamp.warn .dot{background:var(--sun);box-shadow:0 0 0 4px var(--sunbg)}
+.lamp .lt{font-weight:700;font-size:14px;line-height:1.3}
+.lamp .ls{font-size:12px;color:var(--ink2)}
+.lamp.warn .ls{color:var(--warn);font-weight:700}
+.tablet{grid-column:1/-1;flex-wrap:wrap}
+.tablet .btn{margin-left:auto}
+.help{font-size:12px;color:var(--ink2);margin:6px 4px 0}
+.help summary{cursor:pointer}
+
+/* アプリを開く：大きな絵のボタン */
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.app{background:var(--card);border-radius:18px;padding:12px 6px 10px;text-align:center;text-decoration:none;font-weight:700;font-size:14px;box-shadow:0 2px 8px rgba(40,70,20,.08);line-height:1.3}
+.app span{display:block;font-size:34px;line-height:1.2;margin-bottom:4px}
+.app:active{transform:scale(.97)}
+
+.gate{background:var(--card);border-radius:20px;padding:22px;margin-top:16px;text-align:center;display:none;box-shadow:0 2px 10px rgba(40,70,20,.08)}
+.gate .big{font-size:56px}
+.notice{background:#FDECEA;color:#B3261E;border-radius:14px;padding:10px 14px;margin:12px 0;display:none;font-weight:700}
+.foot{font-size:12px;color:var(--ink2);margin-top:18px;text-align:center}
+@media(max-width:560px){
+  .beds{gap:5px} .bed{height:170px} .seg .e{font-size:20px} .seg .n{font-size:10px}
+  .hero h1{font-size:22px} .hero .sun{font-size:38px}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>🌾 農園の入口</h1>
-    <span class="today" id="today"></span>
+  <div class="hero">
+    <div class="sun" id="season">🌱</div>
+    <div class="date" id="today"></div>
+    <h1 id="hello">農園の入口</h1>
+    <div id="hero-msg"></div>
     <span class="who" id="who"></span>
-  </header>
+  </div>
 
   <div class="notice" id="notice"></div>
 
   <div class="gate" id="gate">
-    <p>農園アプリと同じ Google アカウントでログインすると、作付け・日誌・農薬管理の状態をまとめて表示します。</p>
+    <div class="big">🧑‍🌾</div>
+    <p>農園アプリと同じ Google アカウントでログインしてください。</p>
     <button class="btn go" id="login">Google でログイン</button>
   </div>
 
   <div id="app" style="display:none">
     <h2>📋 やること</h2>
-    <div class="grid" id="todo"></div>
+    <div class="tiles" id="todo"></div>
 
-    <h2>💾 バックアップとタブレット</h2>
-    <div class="grid">
-      <div class="card"><h3>自動バックアップ（クラウド）</h3><table class="bk" id="backups"></table>
-        <div class="small">各ページを開いた日に1日1回、30日分が残ります。</div></div>
-      <div class="card" id="tablet-card"><h3>タブレット用の作付けファイル</h3>
-        <div id="tablet-info" class="small"></div>
-        <p class="small">作ったファイルは USB でタブレットの「ダウンロード」へ入れ、畑の現場入力の「作付けファイルを読み込む」で読み込みます（作物名と候補が新しくなります）。</p>
-        <button class="btn go" id="make-tablet">作付けファイルを作る</button></div>
-    </div>
-
-    <h2>🌱 今の畑 <span class="small" id="field-note"></span></h2>
+    <h2>🌱 今の畑 <span class="note" id="field-note"></span></h2>
     <div id="field"></div>
 
-    <h2>🔗 開く</h2>
-    <div class="links">
-      <a class="btn" href="farm-management-complete.html">🗺 圃場マップ</a>
-      <a class="btn" href="farm-management-complete.html#input">🌱 作付け入力・取り込み</a>
-      <a class="btn" href="farm-management-complete.html#history">📋 作付け履歴</a>
-      <a class="btn" href="farm-management-complete.html#warnings">⚠ 連作警告</a>
-      <a class="btn" href="farm-management-complete.html#plan">📅 作付け計画</a>
-      <a class="btn" href="journal.html">📓 農園日誌</a>
-      <a class="btn" href="pesticide.html">🧪 農薬管理</a>
+    <h2>🚜 アプリを開く</h2>
+    <div class="apps">
+      <a class="app" href="farm-management-complete.html"><span>🗺️</span>圃場マップ</a>
+      <a class="app" href="farm-management-complete.html#input"><span>✏️</span>作付け入力</a>
+      <a class="app" href="farm-management-complete.html#history"><span>📚</span>作付け履歴</a>
+      <a class="app" href="farm-management-complete.html#warnings"><span>⚠️</span>連作警告</a>
+      <a class="app" href="farm-management-complete.html#plan"><span>📅</span>作付け計画</a>
+      <a class="app" href="journal.html"><span>📓</span>農園日誌</a>
+      <a class="app" href="pesticide.html"><span>🧪</span>農薬管理</a>
     </div>
-    <p class="small" style="margin-top:14px">作業指示書・相談メモ・畑の現場入力（タブレット）は、パソコンの「農園アプリ」フォルダで扱います（このページには出ません）。</p>
+
+    <h2>💾 バックアップとタブレット</h2>
+    <div class="lamps">
+      <div id="backups" style="display:contents"></div>
+      <div class="lamp tablet" id="tablet-card">
+        <div class="dot"></div>
+        <div><div class="lt">📱 タブレット用の作付けファイル</div><div class="ls" id="tablet-info"></div></div>
+        <button class="btn go" id="make-tablet">作る</button>
+      </div>
+    </div>
+    <details class="help"><summary>くわしい説明</summary>
+      <p>自動バックアップは、各ページを開いた日に1日1回、30日分がクラウドに残ります。</p>
+      <p>タブレット用のファイルは、USB でタブレットの「ダウンロード」へ入れ、畑の現場入力の「作付けファイルを読み込む」で読み込みます（作物名と候補が新しくなります）。</p>
+      <p>日誌の書き出しは、日誌の「写真つきで書き出す」でファイルにし、ドライブの「農園日誌バックアップ」に置きます（相談のときに Claude が読みます）。</p>
+      <p>作業指示書・相談メモ・畑の現場入力は、パソコンの「農園アプリ」フォルダで扱います（このページには出ません）。</p>
+    </details>
   </div>
 </div>
 
@@ -121,10 +190,13 @@ var auth, db, uid = null, farm = null;
 var today = FC.todayStr();
 var daysAgo = function (iso) { return iso ? Math.floor((new Date(today) - new Date(String(iso).slice(0, 10))) / 86400000) : null; };
 var agoText = function (iso) { var d = daysAgo(iso); return d == null ? "なし" : String(iso).slice(0, 10) + "（" + (d <= 0 ? "今日" : d + "日前") + "）"; };
+var counts = { todo: 0, tablet: 0, ready: 0 };   // 空の挨拶に出す「やること」の件数
 
 (function () {
-  var d = new Date();
-  $("#today").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日（" + "日月火水木金土"[d.getDay()] + "）";
+  var d = new Date(), m = d.getMonth() + 1, h = d.getHours();
+  $("#today").textContent = m + "月" + d.getDate() + "日（" + "日月火水木金土"[d.getDay()] + "）";
+  $("#season").textContent = m >= 3 && m <= 5 ? "🌸" : m >= 6 && m <= 8 ? "🌻" : m >= 9 && m <= 11 ? "🍂" : "⛄";
+  $("#hello").textContent = (h < 10 ? "おはようございます" : h < 17 ? "こんにちは" : "おつかれさまです") + " 🌾";
 })();
 
 /* ---------- 集計（読むだけ・画面に依存しない） ---------- */
@@ -152,12 +224,42 @@ function sprayTodo(journal) {
   return out.sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
 }
 
+/* ---------- 作物の絵と色 ---------- */
+var ICONS = [
+  [/トマト/, "🍅"], [/ナス/, "🍆"], [/キュウリ/, "🥒"], [/ピーマン|パプリカ|シシトウ/, "🫑"], [/トウガラシ|唐辛子/, "🌶️"],
+  [/トウモロコシ/, "🌽"], [/サツマイモ/, "🍠"], [/ジャガイモ|サトイモ|キャッサバ|ヤーコン|ヤマイモ|イモ/, "🥔"],
+  [/タマネギ|玉ねぎ/, "🧅"], [/ニンニク/, "🧄"], [/ニンジン/, "🥕"], [/ショウガ/, "🫚"],
+  [/ブロッコリー|カリフラワー/, "🥦"], [/キャベツ|ハクサイ|白菜|レタス|ホウレンソウ|コマツナ|小松菜|ミズナ|チンゲン|菜/, "🥬"],
+  [/エダマメ|ダイズ|大豆|ソラマメ|インゲン|エンドウ|マメ|豆|ラッカセイ|落花生/, "🫛"],
+  [/スイカ/, "🍉"], [/メロン/, "🍈"], [/イチゴ/, "🍓"], [/カボチャ/, "🎃"], [/ネギ|ニラ|ラッキョウ/, "🌿"],
+  [/ヒマワリ/, "🌻"]
+];
+function cropIcon(name) {
+  for (var i = 0; i < ICONS.length; i++) if (ICONS[i][0].test(name)) return ICONS[i][1];
+  return "🌱";
+}
+var COLORS = ["#FFF1C2", "#DDF3D0", "#FFE0D6", "#E3EEFF", "#F1E3FF", "#D8F2EE", "#FFE8F0", "#F4F0D0"];
+function cropColor(name) {
+  var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return COLORS[h % COLORS.length];
+}
+
 /* ---------- 表示 ---------- */
-function card(title, n, items, link, linkText, emptyText) {
+// やることのタイル。件数があれば目立つ色で、タップすると中身とボタンが出る
+function card(icon, title, n, items, link, linkText, emptyText, doneText) {
   var list = items.slice(0, 6).map(function (t) { return "<li>" + t + "</li>"; }).join("") +
     (items.length > 6 ? "<li>…ほか " + (items.length - 6) + " 件</li>" : "");
-  return '<div class="card ' + (n ? "todo" : "ok") + '"><h3>' + esc(title) + '<span class="num' + (n ? "" : " zero") + '">' + n + '</span></h3>' +
-    (n ? "<ul>" + list + "</ul>" + (link ? '<a class="btn go" href="' + link + '">' + esc(linkText) + "</a>" : "") : '<div class="small">' + esc(emptyText) + "</div>") + "</div>";
+  return '<details class="tile ' + (n ? "todo" : "ok") + '"><summary><div class="ic">' + (n ? icon : "✅") + '</div>' +
+    '<div><div class="tt">' + esc(title) + '</div><div class="st">' + esc(n ? doneText : emptyText) + '</div></div>' +
+    '<div class="badge">' + (n ? n : "0") + '</div></summary>' +
+    (n ? '<div class="body"><ul>' + list + "</ul>" + (link ? '<a class="btn go" href="' + link + '">' + esc(linkText) + "</a>" : "") + "</div>" : "") +
+    "</details>";
+}
+function renderHero() {
+  var n = counts.todo + counts.tablet;
+  $("#hero-msg").innerHTML = !counts.ready ? "" : n
+    ? '<div class="msg"><span class="big">' + n + "</span>今日のやることがあります 👇</div>"
+    : '<div class="msg done"><span class="big">✓</span>やることはありません。畑を楽しみましょう 🌞</div>';
 }
 function renderTodo(fd, journal, ignored) {
   var plantings = (fd && fd.plantings) || [];
@@ -165,56 +267,86 @@ function renderTodo(fd, journal, ignored) {
   var upd = needsUpdate(plantings);
   var spr = sprayTodo(journal);
   $("#todo").innerHTML =
-    card("取り込み待ちの定植・播種", imp.length, imp.map(function (c) {
-      return esc(c.date) + "　" + esc(FC.bedName(c.ridgeId)) + " " + c.from + "〜" + c.to + "%　" + esc(c.kind) + " " + esc(c.cropName || "（作物名なし）") + (c.dupOf ? ' <span class="warn">登録済みかも</span>' : "");
-    }), "farm-management-complete.html#input", "作付け入力で取り込む", "現場の記録から取り込むものはありません") +
-    card("状態の更新が必要な作付け", upd.length, upd.map(function (x) {
-      return esc(FC.bedName(x.p.ridgeId)) + " " + esc(x.p.cropName) + "（" + FC.pFrom(x.p) + "〜" + FC.pTo(x.p) + "%）<br><span class='small'>" + esc(x.why) + "</span>";
-    }), "farm-management-complete.html#history", "作付け履歴で直す", "収穫済・失敗の付け忘れはありません") +
-    card("農薬管理へ未記入の防除", spr.length, spr.map(function (e) {
+    card("🌱", "取り込み待ち", imp.length, imp.map(function (c) {
+      return "<b>" + esc(FC.bedName(c.ridgeId)) + "</b> " + c.from + "〜" + c.to + "%　" + esc(c.kind) + " " + esc(c.cropName || "（作物名なし）") +
+        (c.dupOf ? ' <span class="warn">登録済みかも</span>' : "") + "<small>" + esc(c.date) + "</small>";
+    }), "farm-management-complete.html#input", "作付け入力で取り込む", "取り込むものはありません", "現場で植えた記録を作付けに") +
+    card("🔄", "状態の更新", upd.length, upd.map(function (x) {
+      return "<b>" + esc(FC.bedName(x.p.ridgeId)) + "</b> " + cropIcon(x.p.cropName) + " " + esc(x.p.cropName) + "（" + FC.pFrom(x.p) + "〜" + FC.pTo(x.p) + "%）<small>" + esc(x.why) + "</small>";
+    }), "farm-management-complete.html#history", "作付け履歴で直す", "付け忘れはありません", "収穫済・失敗の付け忘れ") +
+    card("🧪", "農薬の記入", spr.length, spr.map(function (e) {
       return esc(e.date) + "　" + esc(e.title || "");
-    }), "pesticide.html", "農薬管理で散布記録を付ける", "未記入の防除はありません") +
-    (spr.length ? "" : "");
+    }), "pesticide.html", "農薬管理で散布記録を付ける", "未記入はありません", "防除の散布記録がまだ");
   if (spr.length) $("#todo").lastElementChild.insertAdjacentHTML("beforeend",
-    '<div class="small" style="margin-top:6px">散布記録を付けたら、日誌でその記録を編集して本文の「' + esc(FC.SPRAY_TODO) + '」を消してください。</div>');
+    '<div class="body" style="padding-top:0"><small>散布記録を付けたら、日誌でその記録を編集して本文の「' + esc(FC.SPRAY_TODO) + '」を消してください。</small></div>');
+  counts.todo = (imp.length ? 1 : 0) + (upd.length ? 1 : 0) + (spr.length ? 1 : 0);
+  counts.ready = 1;
+  renderHero();
+}
+function lamp(icon, name, iso, warnDays, hint) {
+  var d = daysAgo(iso), bad = d == null || d > warnDays;
+  return '<div class="lamp' + (bad ? " warn" : "") + '"><div class="dot"></div><div><div class="lt">' + icon + " " + esc(name) + "</div>" +
+    '<div class="ls">' + esc(d == null ? "まだありません" : d <= 0 ? "今日 ✓" : d + "日前" + (bad ? "" : " ✓")) +
+    (bad && hint ? "・" + esc(hint) : "") + "</div></div></div>";
 }
 function renderBackups(b) {
-  var row = function (name, iso, hint) {
-    var d = daysAgo(iso);
-    var cls = d == null || d > 7 ? "warn" : "";
-    return "<tr><td>" + esc(name) + '</td><td class="' + cls + '">' + esc(agoText(iso)) + (hint ? '<div class="small">' + esc(hint) + "</div>" : "") + "</td></tr>";
-  };
-  var jl = lsGet("journalLastExport");
   $("#backups").innerHTML =
-    row("作付け（本体）", b.farm, b.farm ? "" : "本体を開くと作られます") +
-    row("農園日誌（文字）", b.journal, b.journal ? "" : "日誌を開くと作られます") +
-    row("農薬管理", b.pesticide, b.pesticide ? "" : "農薬管理を開くと作られます") +
-    "<tr><td>日誌のファイル書き出し（この端末）</td><td class='" + (!jl || daysAgo(jl) > 30 ? "warn" : "") + "'>" + esc(agoText(jl)) +
-    (!jl || daysAgo(jl) > 30 ? '<div class="small">日誌の「写真つきで書き出す」でファイルにし、ドライブの「農園日誌バックアップ」に置いてください（相談のときに Claude が読みます）</div>' : "") + "</td></tr>";
+    lamp("🌱", "作付け", b.farm, 7, b.farm ? "" : "本体を開くと作られます") +
+    lamp("📓", "日誌", b.journal, 7, b.journal ? "" : "日誌を開くと作られます") +
+    lamp("🧪", "農薬", b.pesticide, 7, b.pesticide ? "" : "農薬管理を開くと作られます") +
+    lamp("💾", "日誌の書き出し", lsGet("journalLastExport"), 30, "日誌で書き出してドライブへ");
 }
 function renderTablet(fd) {
   var at = lsGet("tabletPlantingsAt");
   var changed = at && fd && fd.lastUpdated && fd.lastUpdated > at;
   var old = !at || daysAgo(at) > 30;
-  $("#tablet-card").className = "card" + (changed || old ? " todo" : "");
-  $("#tablet-info").innerHTML = "最後に作った日（この端末）：<b>" + esc(agoText(at)) + "</b>" +
-    (changed ? '<div class="warn">そのあと作付けが変わっています。作り直してタブレットに入れてください。</div>' : "") +
-    (!changed && old ? '<div class="warn">' + (at ? "30日を超えています。" : "") + "作ってタブレットに入れてください。</div>" : "");
+  $("#tablet-card").className = "lamp tablet" + (changed || old ? " warn" : "");
+  $("#tablet-info").innerHTML = (at ? "作った日 " + esc(agoText(at)) : "まだ作っていません") +
+    (changed ? "・そのあと作付けが変わっています。作り直してタブレットへ" : "") +
+    (!changed && old ? (at ? "・30日を超えています。作り直してタブレットへ" : "・作ってタブレットへ") : "");
+  counts.tablet = changed || old ? 1 : 0;
+  renderHero();
+}
+// 1本の畝を土の帯で描く。作付けの範囲（北0〜南100%）の位置に作物の絵を置き、重なる作付けは横に並べる
+function bedHtml(plantings, id) {
+  var list = FC.activeList(plantings, id, today).slice().sort(function (a, b) { return FC.pFrom(a) - FC.pFrom(b); });
+  if (!list.length) return '<div class="bed empty"><div class="free"><span>🕳️</span>空き</div></div>';
+  var lanes = [], laneOf = [];   // 重なりを避けて列に分ける（作付けのデータには手を付けない）
+  list.forEach(function (p, k) {
+    for (var i = 0; i < lanes.length; i++) if (lanes[i] <= FC.pFrom(p)) { lanes[i] = FC.pTo(p); laneOf[k] = i; return; }
+    laneOf[k] = lanes.length; lanes.push(FC.pTo(p));
+  });
+  var w = 100 / lanes.length;
+  return '<div class="bed">' + list.map(function (p, k) {
+    var name = FC.shortCrop(p.cropName), h = FC.pTo(p) - FC.pFrom(p);
+    var tiny = h < 22 || lanes.length > 1;
+    return '<div class="seg' + (tiny ? " tiny" : "") + '" title="' + esc(p.cropName + "（" + FC.pFrom(p) + "〜" + FC.pTo(p) + "%）") + '" style="top:' + FC.pFrom(p) + "%;height:" + h +
+      "%;left:" + (laneOf[k] * w) + "%;width:" + w + "%;background:" + cropColor(name) + '"><span class="e">' + cropIcon(name) + '</span><span class="n">' + esc(name) + "</span></div>";
+  }).join("") + "</div>";
+}
+// 畝をタップしたときに出す一行（北から順に、作物と場所を m で）
+function bedInfo(plantings, id) {
+  var m = function (pc) { return Math.round(pc * 0.09 * 10) / 10; };   // 畝長 9m
+  var list = FC.activeList(plantings, id, today).slice().sort(function (a, b) { return FC.pFrom(a) - FC.pFrom(b); });
+  return FC.bedName(id) + "：" + (list.length ? list.map(function (p) {
+    return cropIcon(p.cropName) + " " + p.cropName + "（" + m(FC.pFrom(p)) + "〜" + m(FC.pTo(p)) + "m・" + (p.plantDate || "") + "植付）";
+  }).join("、") : "空いています");
 }
 function renderField(fd) {
   var plantings = (fd && fd.plantings) || [];
-  var html = "";
-  [["F1", "北側（第1圃場）"], ["F2", "南側（第2圃場）"]].forEach(function (f) {
-    html += '<div class="field"><div class="fhead"><span>◀ 西</span><b>' + f[1] + '</b><span>東 ▶</span></div><div class="beds">';
+  var html = "", empty = [];
+  [["F1", "北側（第1圃場）", "北"], ["F2", "南側（第2圃場）", "南"]].forEach(function (f) {
+    html += '<div class="farm"><div class="fhead"><span>◀ 西</span><b>' + f[1] + '</b><span>東 ▶</span></div><div class="beds">';
     for (var r = 1; r <= 6; r++) {   // 西→東：畝6（R1）… 畝1（R6）
       var id = f[0] + "R" + r;
-      var crops = FC.cropsOn(plantings, id, today).map(FC.shortCrop).filter(function (x, i, a) { return a.indexOf(x) === i; });
-      html += '<div class="bed' + (crops.length ? "" : " empty") + '"><b>畝' + (7 - r) + "</b>" + (crops.length ? crops.map(esc).join("<br>") : "空き") + "</div>";
+      var b = bedHtml(plantings, id);
+      if (b.indexOf("bed empty") >= 0) empty.push(f[2] + "畝" + (7 - r));
+      html += '<div class="bedwrap" data-info="' + esc(bedInfo(plantings, id)) + '"><div class="bedno">畝' + (7 - r) + "</div>" + b + "</div>";
     }
-    html += "</div></div>";
+    html += '</div><div class="compass">上が北端・下が南端（畝をタップすると中身が出ます）</div><div class="bedinfo"></div></div>';
   });
   $("#field").innerHTML = html;
-  $("#field-note").textContent = "（" + today + " 時点。作付けの記録から判定）";
+  $("#field-note").textContent = "（" + today + "）" + (empty.length ? "空き：" + empty.join("・") : "空きなし");
 }
 
 /* ---------- タブレット用の作付けファイル（本体の「エクスポート」と同じ形） ---------- */
@@ -267,7 +399,7 @@ try {
     uid = u ? u.uid : null;
     $("#gate").style.display = u ? "none" : "block";
     $("#app").style.display = u ? "block" : "none";
-    $("#who").innerHTML = u ? '<button id="logout">ログアウト</button>' : "";
+    $("#who").innerHTML = u ? '<button class="btn sub" id="logout">ログアウト</button>' : "";
     if (u) { $("#logout").addEventListener("click", function () { auth.signOut(); }); load(); }
   });
 } catch (e) {
@@ -280,6 +412,14 @@ $("#login").addEventListener("click", function () {
   });
 });
 $("#make-tablet").addEventListener("click", makeTabletFile);
+// 畝をタップすると、その畑の下に中身を出す（もう一度で閉じる）
+$("#field").addEventListener("click", function (ev) {
+  var w = ev.target.closest(".bedwrap"); if (!w) return;
+  var farmEl = w.closest(".farm"), info = farmEl.querySelector(".bedinfo"), was = w.classList.contains("sel");
+  document.querySelectorAll(".bedwrap.sel").forEach(function (x) { x.classList.remove("sel"); });
+  document.querySelectorAll(".bedinfo.on").forEach(function (x) { x.classList.remove("on"); });
+  if (!was) { w.classList.add("sel"); info.textContent = w.getAttribute("data-info"); info.classList.add("on"); }
+});
 // 他のページで作業して戻ってきたら読み直す
 document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && uid) load(); });
 </script>
