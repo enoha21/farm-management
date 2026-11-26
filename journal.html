@@ -322,6 +322,7 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
   <input type="month" id="month" style="display:none">
   <span class="count" id="count"></span>
 </div>
+<div class="notice" id="todo" style="display:none;margin-top:14px"></div>
 <div id="calendar" style="display:none"></div>
 <div id="list"></div>
 
@@ -546,16 +547,31 @@ async function loadCrops(){
 }
 
 // 指定日にその畝で栽培中の作付けを返す（畝内の位置順）
+// その日に畝にあった作付け（field/core.js の activeOn・activeList と同じ決まり）
+//  - 収穫日は「予定」、状態が「実際」。「収穫済」「失敗」は収穫日が空なら終わり、今日以降の表示には出さない
+//  - 「栽培中」は今日以降の表示では予定日を過ぎても植わっているとみなす。ただし同じ場所に後から植えた作付けがあれば終わり
+//  - 収穫日が空で植えて1年超は出さない。過去の日付は日付で判定
 function cropsOn(ridgeId, day){
   if(!state.rawCrops) return [];
-  return state.rawCrops
+  const now = day >= new Date().toLocaleDateString("sv-SE");
+  const pf = p => p.from == null ? 0 : Number(p.from), pt = p => p.to == null ? 100 : Number(p.to);
+  const same = state.rawCrops.filter(q=> q && q.ridgeId === ridgeId && q.cropName);
+  return same
     .filter(p=>{
-      if(!p || p.ridgeId !== ridgeId || !p.cropName) return false;
       const s = (p.plantDate   || "").slice(0,10);
       const e = (p.harvestDate || "").slice(0,10);
       if(!s && !e) return false;
+      if(p.status === "completed" || p.status === "failed"){
+        if(!e || now) return false;
+      }
+      if(!e && s && (new Date(day) - new Date(s)) / 86400000 > 365) return false;
       if(s && day < s) return false;   // まだ植えていない
-      if(e && day > e) return false;   // 収穫済み
+      if(e && day > e){                // 収穫予定日を過ぎた
+        if(!(now && (p.status === "active" || !p.status))) return false;
+        if(s && (new Date(day) - new Date(s)) / 86400000 > 365) return false;
+        // 同じ場所に後から植えた作付けがあれば、これは終わったもの
+        if(same.some(q=> q !== p && (q.plantDate||"") > s && (q.plantDate||"") <= day && pf(q) < pt(p) && pf(p) < pt(q))) return false;
+      }
       return true;
     })
     .sort((a,b)=> (a.from ?? 0) - (b.from ?? 0))
@@ -682,7 +698,8 @@ function refreshShotBedOptions(){ if(state.shots.length) renderShots(); }
 /* ---------- 編集 ---------- */
 async function startEdit(it, ym){
   clearForm();
-  state.editing = { id: it.id, ym };
+  // orig：画面にない項目（現場入力の数量・畝内の範囲など）を更新時に引き継ぐため
+  state.editing = { id: it.id, ym, orig: it };
 
   $("#f-date").value  = it.date || "";
   $("#f-date").dataset.touched = "1";
@@ -751,6 +768,24 @@ async function save(){
     saved: new Date().toISOString()
   };
 
+  // 編集のとき：この画面で扱わない項目（qty・unit・ranges・via など）は元の記録から引き継ぐ
+  if(ed && ed.orig){
+    Object.keys(ed.orig).forEach(k=>{
+      if(k === "id" || k === "ym" || k in entry) return;
+      entry[k] = ed.orig[k];
+    });
+    if(entry.ranges){
+      // 外した畝の範囲は捨てる。範囲つきの畝は、元の「範囲の中の作物名」を残す
+      const r = {};
+      Object.keys(entry.ranges).forEach(b=>{ if(entry.rows.includes(b)) r[b] = entry.ranges[b]; });
+      Object.keys(r).forEach(b=>{
+        const oc = ed.orig.crops && ed.orig.crops[b];
+        if(oc) entry.crops[b] = oc; else delete entry.crops[b];
+      });
+      if(Object.keys(r).length) entry.ranges = r; else delete entry.ranges;
+    }
+  }
+
   const photos = {};
   state.shots.filter(s=>!s.bad).forEach((s,i)=>{
     photos[`p${i+1}`] = { thumb:s.thumb, file:s.file, row:s.row||"", taken:s.taken||"" };
@@ -805,6 +840,7 @@ async function loadRecent(){
     Object.entries(month || {}).forEach(([id, v])=> items.push({ id, ym, ...v }));
   });
   items.sort((a,b)=> (b.date + b.id).localeCompare(a.date + a.id));
+  showSprayTodo(items);
 
   const shown = items.slice(0, RECENT_N);
   cnt.textContent = items.length > RECENT_N
@@ -903,6 +939,20 @@ function renderCalendar(ym, items){
   if(clearBtn) clearBtn.addEventListener("click", ()=>{ state.calSel = null; loadMonth(ym); });
 }
 
+// 現場入力で「防除」を付けた記録には、本文に SPRAY_TODO が入る。
+// 農薬管理ページで散布記録を付けたら、日誌でこの文字を消してもらう（消すまで件数を出し続ける）
+const SPRAY_TODO = "【農薬管理へ未記入】";
+function showSprayTodo(items){
+  const box = $("#todo");
+  const hit = items.filter(it => String(it.body||"").includes(SPRAY_TODO));
+  if(!hit.length){ box.style.display = "none"; return; }
+  box.style.display = "block";
+  box.innerHTML = `<b>農薬管理にまだ書き写していない防除が ${hit.length} 件あります</b><br>` +
+    hit.slice(0, 5).map(it=>`${esc(it.date)}　${esc(it.title||"")}`).join("<br>") +
+    (hit.length > 5 ? `<br>…ほか ${hit.length-5} 件` : "") +
+    `<br><span style="font-size:12px">農薬管理ページで散布記録を付けたら、その日誌を編集して本文の「${SPRAY_TODO}」を消してください。</span>`;
+}
+
 // 今の表示モードで一覧を描き直す
 function renderList(){
   if(state.view === "month" || state.view === "cal") loadMonth($("#month").value);
@@ -920,7 +970,9 @@ function renderEntries(items, emptyMsg){
 
     const beds = (it.rows||[]).slice().sort().map(b=>{
       const c = it.crops && it.crops[b];
-      return `<b>${esc(bedLabel(b))}</b>` + (c ? `<span class="cr">：${esc(c)}</span>` : "");
+      const rg = it.ranges && it.ranges[b];   // 現場入力の畝内の範囲（北端0〜南端100％）
+      const rgTxt = Array.isArray(rg) ? `［${rg.map(x=>`${x[0]}-${x[1]}%`).join(",")}］` : "";
+      return `<b>${esc(bedLabel(b))}${esc(rgTxt)}</b>` + (c ? `<span class="cr">：${esc(c)}</span>` : "");
     }).join("　／　");
     const tags = (it.tags||[]).map(t=>`<span class="tg">${esc(t)}</span>`).join("");
 
@@ -1080,24 +1132,43 @@ async function importData(file){
   });
   if(!rows.length){ bkMsg("ファイルの中に記録がありませんでした。", "err"); return; }
 
-  const photoIds = Object.keys(data.photos || {});
+  // 今の日誌を読み、同じIDの記録がどの月にあるか・いつ保存されたかを調べる
+  let cur;
+  try{ cur = (await db.ref(`${base()}/${CONFIG.journalNode}`).once("value")).val() || {}; }
+  catch(e){ bkMsg("今の日誌を読めませんでした：" + e.message, "err"); return; }
+  const where = {};
+  Object.entries(cur).forEach(([ym, month])=>{
+    Object.entries(month || {}).forEach(([id, v])=>{ where[id] = { ym, saved: (v && v.saved) || "" }; });
+  });
+  // 日誌側で後から編集した記録（保存日時が新しい）は上書きしない
+  const isNewerHere = r => where[r.id] && where[r.id].saved && r.v && r.v.saved && where[r.id].saved > r.v.saved;
+  const skip = rows.filter(isNewerHere);
+  const todo = rows.filter(r => !isNewerHere(r));
+  const isNew = todo.filter(r => !where[r.id]).length;
+  const skipIds = new Set(skip.map(r=>r.id));
+  const photoIds = Object.keys(data.photos || {}).filter(id => !skipIds.has(id));
+
   const ok = confirm(
-    `${rows.length} 件の記録` +
-    (photoIds.length ? `と ${photoIds.length} 件分の写真` : "") +
-    `を読み込みます。\n\n` +
-    `書き出した日時: ${data.exportedAt ? data.exportedAt.slice(0,16).replace("T"," ") : "不明"}\n` +
-    `同じIDの記録は上書きされます。現在の記録のうち、\n` +
-    `ファイルに無いものは消えずに残ります。\n\nよろしいですか。`
+    `${rows.length} 件の記録を読み込みます。\n` +
+    `　新しい記録：${isNew} 件\n` +
+    `　同じ記録の上書き：${todo.length - isNew} 件\n` +
+    (skip.length ? `　日誌のほうが新しいので残す：${skip.length} 件\n` : "") +
+    (photoIds.length ? `　写真：${photoIds.length} 件分\n` : "") +
+    `\n書き出した日時: ${data.exportedAt ? data.exportedAt.slice(0,16).replace("T"," ") : "不明"}\n` +
+    `ファイルに無い記録は消えずに残ります。\n\nよろしいですか。`
   );
   if(!ok){ bkMsg("読み込みを取りやめました。"); return; }
 
   try{
     let done = 0;
-    for(const r of rows){
+    for(const r of todo){
       await db.ref(`${base()}/${CONFIG.journalNode}/${r.ym}/${r.id}`).set(r.v);
+      // 日誌で作業日を変えて別の月に移っていた古い方は消す（同じ記録が2つにならないように）
+      if(where[r.id] && where[r.id].ym !== r.ym)
+        await db.ref(`${base()}/${CONFIG.journalNode}/${where[r.id].ym}/${r.id}`).remove();
       done++;
-      if(done % 5 === 0 || done === rows.length)
-        bkMsg(`記録を書き込んでいます… ${done} / ${rows.length}`);
+      if(done % 5 === 0 || done === todo.length)
+        bkMsg(`記録を書き込んでいます… ${done} / ${todo.length}`);
     }
     let pdone = 0;
     for(const id of photoIds){
@@ -1106,7 +1177,8 @@ async function importData(file){
       if(pdone % 5 === 0 || pdone === photoIds.length)
         bkMsg(`写真を書き込んでいます… ${pdone} / ${photoIds.length}`);
     }
-    bkMsg(`読み込みました（記録 ${rows.length} 件・写真 ${photoIds.length} 件分）`, "ok");
+    bkMsg(`読み込みました（記録 ${todo.length} 件・写真 ${photoIds.length} 件分` +
+          (skip.length ? `・日誌のほうが新しい ${skip.length} 件はそのまま` : "") + `）`, "ok");
     renderList();
   }catch(e){
     bkMsg("途中で失敗しました：" + e.message + "（そこまでの分は書き込まれています）", "err");

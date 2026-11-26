@@ -174,8 +174,15 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 5. **resize リスナーは横幅変化時のみ再描画**: スマホのキーボード開閉（縦幅のみ変化）で
    再描画すると入力中の内容が消えるため。この条件を外さないこと
 6. **起動時の render() は DOMContentLoaded の1回のみ**（末尾の直接呼び出しは削除済み）
-7. **輪作警告**: 同じ畝・同じ科目で輪作年数（minYears）未満の場合に警告。
-   year フィールドを使うため、year は植付日から自動算出に統一している
+7. **輪作警告**（2026-11 に変更）: 同じ畝・同じ科で、**場所（区間）が重なるか間が ROTATION_MARGIN=5% 以内**、かつ
+   前作が畝を使い終えた日から次の植付（計画は開始月の1日）まで **minYears×12か月** 未満なら警告（12か月未満は緊急）。
+   - 使い終えた日 `rotationEndDate`：収穫済＝収穫日／失敗＝今日までの収穫日、無ければ植付日／栽培中＝収穫予定日、無ければ今日
+   - 失敗から2か月以内のまき直しは数えない。並んで育てていたもの（前作の終わりが次の植付より後）は数えない
+   - year フィールド（植付日の年）は履歴の年別表示用で、連作の計算には使わない
+   - 科「その他」は連作の点検から外れる。`findFamily` は完全一致のあと、品種のかっこ書き・株数を外した名前でも探す。
+     読込時（loadFromLocal / loadDataFromFirebase / importJSON）に `normalizeFamilies()` で「その他」の記録を今の作物一覧で付け直す
+     （画面の中だけ。次の保存でクラウドへ。世代バックアップには元の data が退避される。その他以外の科は変えない）
+   - ヒルガオ科（サツマイモ・空心菜）は何年あけるかを決めていないので未登録（「その他」のまま）
 8. **検証方法**: ブラウザを対話的に開かず、Firebase/DOMをモックした Node
    シミュレーションで行う（過去の作業でテストハーネス構築の実績あり）
 
@@ -193,6 +200,52 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   - 収穫前日数：「収穫N日前まで」→N、「収穫前日まで」→1（但し書き内も対象）。収穫可能日＝散布日＋N
   - 回数：本剤回数と「○○を含む農薬の総使用回数」（成分ごと）を別々に数える
 - 畝番号は本体と同じ対応（`bedNo = 7 - Rの番号`、F1R6＝畝1）
+
+## 畑の現場入力（field/）— 2026-11 試作・通信なし版
+
+- 古いタブレット（FZ-L1、Android 8.1）を**ネットに出さない**運用のための別ページ。Firebase も外部ファイルも使わない
+  - `field/index.html`（画面の元）＋ `field/core.js`（画面に依存しない処理）
+  - `node field/build.js` で1ファイル版 `field/hatake.html` を作る（core.js を埋め込み、通信禁止の CSP を入れる）。タブレットに入れるのはこれだけ
+- 記録は端末内（IndexedDB、だめなら localStorage）に貯め、「送るファイルを作る」で
+  **journal.html の書き出し形式**（`app:"farm-journal", version:1, journal:{ym:{id:entry}}, photos:{id:{…}}`）の JSON を作る。
+  携帯/PC の journal.html「読み込む」で取り込む（同じIDは上書きなので重複しない）。journal.html 側の変更はなし
+- 日誌の既存項目（date,title,body,rows,crops,tags,saved）に加え `qty`・`unit`・`via:"field"`、
+  畝の一部のときは `ranges:{畝ID:[[from,to],…]}`（％、北端=0・南端=100、作付けの from/to と同じ）。**farmData には書かない**
+- 畝内のマス：基本4等分＋その日の作付けの境目（`segmentsFor`）。5%未満の細切れは作らない
+- 作物名の表示用に、本体の「エクスポート」ファイル（`{plantings}`）を読み込める（`parsePlantings`、`exportDate` を時点として表示）
+- 想定端末：FZ-L1（7型）。明るい配色が既定、夜用（赤み暗色）に切替可
+- 数量：単位必須。作業が複数なら `qtyFor`、畝が複数なら `qtyPer`（"total"|"each"）。本文にも「数量（定植）：10 株（1畝あたり）」と書く
+- 防除を含む記録の本文には `【農薬管理へ未記入】` を入れる。journal.html は一覧の上にこの印が残る件数を出す（`showSprayTodo`）
+- 片付け（端末から削除）は「ファイルにして7日後」から（`canPurge`）
+
+- 作業指示書：チャットで作る PDF と同じ内容の JSON（`app:"farm-instruction"`、形式は `field/作業指示書の形式.md`）を読み込み、
+  「終わった／途中まで」で `recordFromItem` が日誌の記録を作る（畝・作業が無い項目は入力画面へ）。印は localStorage `field.instDone`
+- 運用：デスクトップで Claude と相談して作業を決め、指示書 JSON を1つ作る → `field/print.html` で A4 印刷、同じファイルをタブレットへ（紙とタブレットの内容を一致させるため、PDF を別に作らない）
+- `作業指示書_*.json`・`hatake-*.json` は営農記録なので .gitignore 済み
+
+## 農園の相談の拠点（2026-11）
+
+このフォルダが農園の相談の拠点。相談は `/farm-consult` スキル（`~/.claude/skills/farm-consult/SKILL.md`）で行う。
+
+| フォルダ | 中身 |
+|---|---|
+| `指示書\` | 作業指示書_MMDD.json（印刷 field/print.html・タブレット hatake.html の元） |
+| `現場の記録\` | タブレットの書き出し hatake-….json（`instructionResults` に指示書の項目ごとの結果） |
+| `作付け\` | 本体のエクスポート farm-plantings-….json |
+| `相談メモ\` | 相談ごとの YYYY-MM-DD.md と README.md（天気の地点などの設定） |
+
+4つとも営農記録なので .gitignore 済み。道具（読むだけ）：
+- `node tools/farm-status.js [拠点] [基準日]`：前回の指示書の積み残し（複数の書き出しファイルを合算、todo は前の結果を消さない）・現場の記録・未記入の防除・作付けの鮮度と畝ごとの作物・前回の相談メモ
+- `node tools/check-instruction.js <指示書>`：畝ID・作業名・単位・IDの重なりを点検（誤りで終了コード1）
+
+### journal.html 側の取り決め（2026-11 監査対応）
+- 編集の更新（save）は、画面で扱わない項目（qty・unit・ranges・via など）を元の記録から引き継ぐ。外した畝の ranges は捨て、範囲つきの畝は元の crops を残す
+- 読み込み（importData）は、日誌側の `saved` のほうが新しい記録とその写真を上書きしない。別の月に同じIDがあれば古い方を消す（二重防止）
+- 作物判定（cropsOn）：収穫日は「予定」、status が「実際」（field/core.js の activeOn・activeList と同じ）
+  - completed/failed：収穫日が空なら終わり。収穫日があっても今日以降の表示には出さない
+  - active：今日以降の表示では収穫予定日を過ぎても植わっている扱い。ただし同じ区間に後から植えた作付けがあれば終わり
+  - 収穫日が空で植えて365日超は出さない。過去の日付は植付日・収穫日で判定
+  - tools/farm-status.js は「予定日を過ぎた栽培中」を状態の更新が必要な作付けとして一覧に出す
 
 ## 運用メモ
 

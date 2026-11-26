@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f6f3a">
+<!-- 通信なし版：外部のファイル・フォント・通信は一切使わない。
+     タブレットに入れるのは build.js で1つにまとめた hatake.html（通信禁止の設定入り） -->
+<!--CSP-->
+<title>畑の現場入力</title>
+<style>
+/* 昼（既定）：白地に濃い文字。屋外の日差しでも読めるよう、太めの線と強いコントラスト */
+:root{
+  --bg:#ffffff; --panel:#f4f6f1; --line:#b9c2b0; --ink:#111611; --ink2:#3f4a3c; --ink3:#6b7666;
+  --on:#1f6f3a; --onink:#ffffff; --accent:#1f6f3a; --ok:#1f6f3a; --warn:#a8550b; --err:#b3261e;
+  --okbg:#e6f2e8; --warnbg:#fff3e0; --errbg:#fdecea;
+}
+/* 夜：赤みの暗色（暗い所で目がくらまないように） */
+body.night{
+  --bg:#140a0a; --panel:#221212; --line:#4a2626; --ink:#f0c8c0; --ink2:#c79a92; --ink3:#8d6a64;
+  --on:#b33a2b; --onink:#fff2ee; --accent:#b33a2b; --ok:#a3c98f; --warn:#f0b35a; --err:#ff7b6b;
+  --okbg:#1d2416; --warnbg:#2a1d0c; --errbg:#2c1210;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;font-size:18px;line-height:1.45}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+.wrap{max-width:780px;margin:0 auto;padding:12px 14px 140px}
+
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.top h1{font-size:21px;margin:0 6px 0 2px;font-weight:700}
+.top input[type=date]{font:inherit;font-size:20px;font-weight:700;background:var(--bg);color:var(--ink);
+  border:2px solid var(--line);border-radius:12px;padding:8px 10px;min-height:54px}
+body.night .top input[type=date]{color-scheme:dark}
+.sp{flex:1}
+.small{background:var(--bg);border:2px solid var(--line);border-radius:12px;min-height:54px;padding:0 14px;font-size:16px}
+.pill{display:inline-block;border-radius:999px;padding:5px 12px;font-size:14px;font-weight:700;margin:2px 0}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.warn{background:var(--warnbg);color:var(--warn)}
+.banner{border-radius:12px;padding:12px 14px;margin:8px 0;font-size:16px;display:none}
+.banner.err{display:block;background:var(--errbg);color:var(--err);font-weight:700}
+.banner.warn{display:block;background:var(--warnbg);color:var(--warn);font-weight:700}
+
+h2{font-size:16px;font-weight:700;color:var(--ink2);margin:20px 2px 8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h2 .n{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;
+  background:var(--accent);color:var(--onink);font-size:16px}
+h2 em{font-style:normal;font-weight:400;color:var(--ink3);font-size:14px}
+.note{font-size:14px;color:var(--ink3);margin:4px 4px 0}
+.note.warn{color:var(--warn);font-weight:700}
+
+/* 畝の配置図：西→東に 畝6…畝1 */
+.field{background:var(--panel);border-radius:16px;padding:10px;margin-bottom:10px}
+.fhead{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--ink3);padding:0 4px 6px}
+.fhead b{color:var(--ink);font-size:16px}
+.beds{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;align-items:start}
+/* 1本の畝＝上に畝番号（押すと畝全体）、下に北→南のマス（押すとその部分） */
+.bed{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bhead{min-height:52px;border:2px solid var(--line);border-radius:12px;background:var(--bg);font-weight:700;font-size:24px;line-height:1;padding:0}
+.bhead small{font-size:13px;font-weight:400;margin-right:1px}
+.bhead.all{background:var(--on);border-color:var(--on);color:var(--onink)}
+.bhead.part{border-color:var(--on);color:var(--on);border-width:3px}
+/* マスの高さは区間の長さに比例。ただし手袋で押せるよう1マス44px以上（枠は伸びる） */
+.cells{display:flex;flex-direction:column;border:2px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.cell{border:0;border-top:1px dashed var(--line);background:transparent;min-height:44px;padding:2px;
+  font-size:13px;line-height:1.2;color:var(--ink2);display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+.cell span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+.cell:first-child{border-top:0}
+.cell.crop{border-top:2px solid var(--ink3)}
+.cell.on{background:var(--on);color:var(--onink)}
+.ns{display:flex;justify-content:space-between;font-size:13px;color:var(--ink3);padding:4px 4px 0}
+.picked{font-size:16px;font-weight:700;color:var(--on);min-height:24px;margin:2px 4px 0}
+
+/* 作業（全15種を表に出す） */
+.tags{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tag{min-height:62px;border:2px solid var(--line);border-radius:14px;background:var(--bg);font-size:21px;font-weight:700}
+.tag.on{background:var(--on);border-color:var(--on);color:var(--onink)}
+
+/* 数量 */
+.qty{display:flex;gap:8px;align-items:stretch}
+.qty button.step{width:68px;min-height:64px;border:2px solid var(--line);border-radius:14px;background:var(--bg);font-size:30px;font-weight:700}
+.qty input{flex:1;min-width:0;font:inherit;font-size:28px;font-weight:700;text-align:center;background:var(--bg);color:var(--ink);
+  border:2px solid var(--line);border-radius:14px;padding:0 8px}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}
+.chip{min-height:50px;min-width:62px;padding:0 12px;border:2px solid var(--line);border-radius:12px;background:var(--bg);font-size:18px}
+.chip.on{background:var(--on);border-color:var(--on);color:var(--onink);font-weight:700}
+.sub{margin-top:10px;display:none} .sub.show{display:block}
+.sub .lbl{font-size:15px;font-weight:700;color:var(--warn);margin:0 2px}
+
+.memo{width:100%;font:inherit;font-size:20px;background:var(--bg);color:var(--ink);border:2px solid var(--line);
+  border-radius:14px;padding:12px;min-height:62px}
+
+/* 写真 */
+.shootBtn{width:100%;min-height:66px;border:2px solid var(--line);border-radius:14px;background:var(--bg);font-size:20px;font-weight:700}
+.shots{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.shot{position:relative;width:100px;height:100px;border-radius:12px;overflow:hidden;border:2px solid var(--line)}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot button{position:absolute;top:3px;right:3px;width:38px;height:38px;border-radius:50%;border:0;
+  background:rgba(0,0,0,.65);color:#fff;font-size:20px;line-height:1}
+
+/* 携帯へ送る */
+.send{background:var(--panel);border-radius:16px;padding:14px}
+.send p{margin:0 0 10px;font-size:15px;color:var(--ink2)}
+.send .big{width:100%;min-height:64px;border:0;border-radius:14px;background:var(--accent);color:var(--onink);font-size:20px;font-weight:700}
+.send .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.send .row button{flex:1;min-height:52px;border:2px solid var(--line);border-radius:12px;background:var(--bg);font-size:16px;min-width:140px}
+.send .msg{margin-top:8px}
+.last{font-size:15px;margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--bg);display:none}
+
+/* 記録の一覧 */
+.recent{list-style:none;margin:0;padding:0}
+.recent li{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:7px}
+.recent .t{font-weight:700}
+.recent .s{font-size:14px;color:var(--ink3);margin-top:2px;white-space:pre-wrap}
+.recent .st{float:right;margin-left:8px;text-align:right}
+.recent .del{margin-top:8px;min-height:46px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--err);font-size:15px}
+
+/* 保存（画面下に固定）。消すは押し間違えないよう離して小さく */
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:2px solid var(--line);padding:10px 14px}
+.bar .in{max-width:780px;margin:0 auto;display:flex;gap:18px;align-items:center}
+.save{flex:1;min-height:70px;border:0;border-radius:16px;background:var(--accent);color:var(--onink);font-size:24px;font-weight:700}
+.save:disabled{opacity:.5}
+.clear{min-height:56px;padding:0 12px;border:2px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink3);font-size:15px}
+.msg{min-height:22px;margin:6px 2px 0;font-size:16px;font-weight:700}
+.msg.ok{color:var(--ok)} .msg.err{color:var(--err)}
+
+/* 画面の切り替え：作業指示書／記録する */
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}
+.tabs button{min-height:58px;border:2px solid var(--line);border-radius:14px;background:var(--bg);font-size:20px;font-weight:700;color:var(--ink2)}
+.tabs button.on{background:var(--on);border-color:var(--on);color:var(--onink)}
+body.view-inst #rec-view, body.view-inst .bar{display:none}
+body.view-rec #inst-view{display:none}
+body.view-inst .wrap{padding-bottom:40px}
+
+/* 作業指示書 */
+.inst-title{font-size:22px;font-weight:700;margin:14px 2px 6px}
+.inst-note{background:var(--warnbg);color:var(--warn);border-radius:12px;padding:10px 12px;margin:6px 0;font-size:16px;font-weight:700}
+.sec{font-size:17px;font-weight:700;margin:18px 2px 4px;color:var(--ink)}
+.sec small{display:block;font-weight:400;font-size:14px;color:var(--ink3)}
+.card{border:2px solid var(--line);border-radius:16px;padding:12px;margin:8px 0;background:var(--bg)}
+.card.done{background:var(--panel);border-color:var(--panel)}
+.card.done .ct,.card.done .steps{opacity:.55}
+.card .lb{display:inline-block;background:var(--accent);color:var(--onink);border-radius:8px;padding:2px 8px;font-size:14px;font-weight:700;margin-right:6px}
+.card .ct{font-size:21px;font-weight:700;line-height:1.35;margin:4px 0}
+.card .wh{font-size:16px;color:var(--ink2);font-weight:700}
+.card .steps{margin:8px 0 0;padding-left:1.4em;font-size:16.5px;line-height:1.55}
+.card .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.card .acts button{min-height:56px;border:2px solid var(--line);border-radius:12px;background:var(--bg);font-size:17px;padding:0 14px}
+.card .acts .fin{flex:1;background:var(--accent);border-color:var(--accent);color:var(--onink);font-weight:700;font-size:19px;min-width:130px}
+.card .stt{margin-top:8px;font-weight:700;color:var(--ok)}
+.card .stt.part{color:var(--warn)}
+.bring{background:var(--panel);border-radius:16px;padding:10px 12px;margin-top:14px}
+.bring h3{font-size:16px;margin:10px 2px 4px}
+.bring label{display:flex;align-items:center;gap:12px;min-height:50px;font-size:17px;padding:2px 4px}
+.bring input{width:28px;height:28px;flex:none;accent-color:var(--on)}
+.bring label.chk span{text-decoration:line-through;color:var(--ink3)}
+.loadbtn{width:100%;min-height:58px;border:2px dashed var(--line);border-radius:14px;background:transparent;font-size:17px;color:var(--ink2);margin-top:14px}
+.empty{background:var(--panel);border-radius:16px;padding:16px;font-size:16px;color:var(--ink2);margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <h1>畑の現場入力</h1>
+    <input type="date" id="date" aria-label="作業日">
+    <span class="sp"></span>
+    <button class="small" id="mode">夜用の画面</button>
+  </div>
+  <div><span class="pill" id="net"></span> <span class="pill warn" id="count" style="display:none"></span></div>
+  <div class="banner" id="banner"></div>
+  <div class="banner" id="stale"></div>
+
+  <div class="tabs">
+    <button id="tab-inst">作業指示書</button>
+    <button id="tab-rec">記録する</button>
+  </div>
+
+  <div id="inst-view">
+    <div id="inst"></div>
+    <button class="loadbtn" id="inst-pick">作業指示書のファイルを読み込む</button>
+    <input type="file" id="inst-file" accept="application/json,.json" hidden>
+    <div class="msg" id="inst-msg"></div>
+  </div>
+
+  <div id="rec-view">
+  <h2><span class="n">1</span>畝 <em>番号＝畝全体、マス＝その部分（上が北）。複数選べます</em></h2>
+  <div id="map"></div>
+  <div class="picked" id="picked"></div>
+  <div class="note" id="crops-asof"></div>
+
+  <h2><span class="n">2</span>作業 <em>複数選べます</em></h2>
+  <div class="tags" id="tags"></div>
+  <div class="banner" id="spray-hint"></div>
+
+  <h2><span class="n">3</span>数量 <em>なければ空のまま。入れたら単位も</em></h2>
+  <div class="qty">
+    <button class="step" id="minus" aria-label="減らす">−</button>
+    <input type="number" id="qty" inputmode="decimal" min="0" step="any" placeholder="—">
+    <button class="step" id="plus" aria-label="増やす">＋</button>
+  </div>
+  <div class="chips" id="units"></div>
+  <div class="sub" id="qty-for-box"><div class="lbl">この数量はどの作業？</div><div class="chips" id="qty-for"></div></div>
+  <div class="sub" id="qty-per-box"><div class="lbl">畝が複数：この数量は？</div><div class="chips" id="qty-per"></div></div>
+
+  <h2><span class="n">4</span>一言 <em>押すだけで入ります。打ってもよい</em></h2>
+  <div class="chips" id="phrases" style="margin:0 0 8px"></div>
+  <input type="text" class="memo" id="memo" autocomplete="off" enterkeyhint="done" placeholder="例：葉に白い粉">
+
+  <h2><span class="n">5</span>写真 <em>長辺400pxに縮めて保存</em></h2>
+  <button class="shootBtn" id="shoot">📷 その場で撮る</button>
+  <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+  <div class="shots" id="shots"></div>
+
+  <h2>携帯へ送る</h2>
+  <div class="send">
+    <p>まだファイルにしていない記録と、作業指示書の結果を1つのファイルにします。USB ケーブルで PC へ移し（または Bluetooth で携帯へ）、<b>農園日誌</b>の「読み込む」で取り込みます。ファイルは PC の「農園アプリ\現場の記録」に置いておくと、次の相談で積み残しを引き継げます。<b>畑から戻ったら、その日のうちに。</b></p>
+    <button class="big" id="export">送るファイルを作る</button>
+    <div class="last" id="last"></div>
+    <div class="row">
+      <button id="export-all">全部をもう一度ファイルにする</button>
+      <button id="purge">古い記録を片付ける</button>
+    </div>
+    <div class="row">
+      <button id="crops-pick">作付けファイルを読み込む（作物名の表示用）</button>
+      <input type="file" id="crops-file" accept="application/json,.json" hidden>
+    </div>
+    <div class="msg" id="send-msg"></div>
+  </div>
+
+  <h2>この端末の記録</h2>
+  <ul class="recent" id="recent"></ul>
+  </div>
+</div>
+
+<div class="bar"><div class="in">
+  <button class="clear" id="clear">入力を<br>消す</button>
+  <button class="save" id="save">保存</button>
+</div><div class="in"><div class="msg" id="msg"></div></div></div>
+
+<script src="core.js"></script>
+<script>
+var C = window.FieldCore;
+var $ = function (s) { return document.querySelector(s); };
+var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
+
+// sel = { 畝ID: { "from-to": [from,to], … } }：選んだマス
+var st = { sel: {}, tags: [], unit: "", qtyFor: "", qtyPer: "", shots: [], plantings: null, storeOk: true };
+var STALE_DAYS = 3;          // まだファイルにしていない記録がこの日数たったら警告
+var CROPS_OLD_DAYS = 30;     // 作付けファイルがこの日数より古ければ注意
+
+function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } }
+function md(iso) { var d = new Date(iso); return (d.getMonth() + 1) + "/" + d.getDate() + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+
+/* ---------- 記録の保存場所（IndexedDB。使えなければ localStorage） ---------- */
+var Box = (function () {
+  var dbp = null, LS = "field.records";
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise(function (res, rej) {
+      try {
+        if (!window.indexedDB) return rej(new Error("no idb"));
+        var r = indexedDB.open("field-records", 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore("records", { keyPath: "id" }); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+      } catch (e) { rej(e); }
+    });
+    return dbp;
+  }
+  function tx(mode, fn) {
+    return open().then(function (d) {
+      return new Promise(function (res, rej) {
+        var t = d.transaction("records", mode), q = fn(t.objectStore("records")), out;
+        if (q) q.onsuccess = function () { out = q.result; };
+        t.oncomplete = function () { res(out); };
+        t.onerror = function () { rej(t.error); };
+        t.onabort = function () { rej(t.error || new Error("abort")); };
+      });
+    });
+  }
+  // 同じIDが両方にあれば IndexedDB 側を使う（一覧に2回出さない）
+  function dedupe(a) {
+    var seen = {}, out = [];
+    a.forEach(function (r) { if (r && !seen[r.id]) { seen[r.id] = 1; out.push(r); } });
+    return out;
+  }
+  return {
+    put: function (rec) {
+      return tx("readwrite", function (s) { return s.put(rec); }).catch(function () {
+        var a = lsGet(LS, []).filter(function (x) { return x.id !== rec.id; }); a.push(rec);
+        if (!lsSet(LS, a)) throw new Error("端末の保存場所がいっぱいか、使えません");
+      });
+    },
+    all: function () {
+      return tx("readonly", function (s) { return s.getAll(); })
+        .then(function (a) { return dedupe((a || []).concat(lsGet(LS, []))); })
+        .catch(function () { return dedupe(lsGet(LS, [])); });
+    },
+    remove: function (id) {
+      lsSet(LS, lsGet(LS, []).filter(function (x) { return x.id !== id; }));
+      return tx("readwrite", function (s) { return s.delete(id); }).catch(function () {});
+    }
+  };
+})();
+
+/* 起動時に、本当に保存できるか確かめる（開き方によっては保存できない端末がある） */
+function selfTest() {
+  var probe = { id: "__probe__", ym: "0000-00", entry: {} };
+  return Box.put(probe).then(function () { return Box.all(); }).then(function (a) {
+    var ok = a.some(function (r) { return r.id === "__probe__"; });
+    return Box.remove("__probe__").then(function () { return ok; });
+  }).catch(function () { return false; });
+}
+/* 容量が足りなくなっても、ブラウザに記録を消されにくくする */
+function askPersist() {
+  try { if (navigator.storage && navigator.storage.persist) return navigator.storage.persist().catch(function () { return false; }); } catch (_) {}
+  return Promise.resolve(false);
+}
+
+/* ---------- 畝の配置図 ---------- */
+// 日付や作付けが変わったら作り直す。選んでいたマスは、同じマスが残っていれば引き継ぐ
+function buildMap() {
+  var day = $("#date").value || C.todayStr();
+  var box = $("#map"); box.innerHTML = "";
+  var prev = st.sel, kept = {}, lost = 0;
+  C.FIELDS.forEach(function (f) {
+    var d = document.createElement("div"); d.className = "field";
+    d.innerHTML = '<div class="fhead"><span>◀ 西</span><b>' + esc(f.label) + '</b><span>東 ▶</span></div>' +
+      '<div class="beds"></div><div class="ns"><span>↑北が上・南が下↓</span></div>';
+    var g = d.querySelector(".beds");
+    C.bedsWestToEast(f.id).forEach(function (id) {
+      var segs = C.segmentsFor(st.plantings, id, day);
+      var keys = {}; segs.forEach(function (s) { keys[s.from + "-" + s.to] = [s.from, s.to]; });
+      Object.keys(prev[id] || {}).forEach(function (k) {
+        if (keys[k]) { (kept[id] = kept[id] || {})[k] = keys[k]; } else lost++;
+      });
+      var col = document.createElement("div"); col.className = "bed"; col.dataset.bed = id;
+      var head = document.createElement("button"); head.className = "bhead";
+      head.innerHTML = "<small>畝</small>" + C.uneNo(id);
+      head.setAttribute("aria-label", "畝" + C.uneNo(id) + "全体");
+      var cells = document.createElement("div"); cells.className = "cells";
+      segs.forEach(function (s) {
+        var c = document.createElement("button"); c.className = "cell" + (s.label ? " crop" : "");
+        c.style.height = Math.max(44, Math.round((s.to - s.from) * 2.4)) + "px";
+        c.dataset.key = s.from + "-" + s.to;
+        c.innerHTML = "<span>" + esc(s.label) + "</span>";
+        c.setAttribute("aria-label", "畝" + C.uneNo(id) + " " + s.from + "〜" + s.to + "%" + (s.label ? " " + s.label : ""));
+        c.addEventListener("click", function () {
+          var m = st.sel[id] || (st.sel[id] = {});
+          if (m[c.dataset.key]) delete m[c.dataset.key]; else m[c.dataset.key] = [s.from, s.to];
+          paintBed(col, segs);
+        });
+        cells.appendChild(c);
+      });
+      head.addEventListener("click", function () {
+        var m = st.sel[id] || {};
+        var allOn = segs.every(function (s) { return m[s.from + "-" + s.to]; });
+        st.sel[id] = {};
+        if (!allOn) segs.forEach(function (s) { st.sel[id][s.from + "-" + s.to] = [s.from, s.to]; });
+        paintBed(col, segs);
+      });
+      col.appendChild(head); col.appendChild(cells);
+      col._segs = segs;
+      g.appendChild(col);
+    });
+    box.appendChild(d);
+  });
+  st.sel = kept;
+  document.querySelectorAll(".bed").forEach(function (col) { paintBed(col, col._segs, true); });
+  showPicked();
+  return lost;
+}
+function paintBed(col, segs, quiet) {
+  var m = st.sel[col.dataset.bed] || {};
+  var n = 0;
+  col.querySelectorAll(".cell").forEach(function (c) { var on = !!m[c.dataset.key]; c.classList.toggle("on", on); if (on) n++; });
+  var h = col.querySelector(".bhead");
+  h.classList.toggle("all", n > 0 && n === segs.length);
+  h.classList.toggle("part", n > 0 && n < segs.length);
+  if (!quiet) { showPicked(); refreshQtyOpts(); }
+}
+function selList() {
+  var out = {};
+  Object.keys(st.sel).forEach(function (id) {
+    var v = Object.keys(st.sel[id]).map(function (k) { return st.sel[id][k]; });
+    if (v.length) out[id] = v;
+  });
+  return out;
+}
+function bedCount() { return Object.keys(selList()).length; }
+function showPicked() {
+  var rec = C.buildRecord({ date: $("#date").value || C.todayStr(), sel: selList(), tags: ["-"] });
+  $("#picked").textContent = rec.ok ? "選択中：" + rec.entry.title.replace(/^-（|）$/g, "") : "";
+}
+function showCropsAsOf() {
+  var el = $("#crops-asof"), asof = lsGet("field.plantingsAsOf", "");
+  if (!st.plantings) { el.className = "note"; el.textContent = "作物名は出ていません（下の「作付けファイルを読み込む」で出せます）"; return; }
+  var old = asof ? C.daysSince(asof) > CROPS_OLD_DAYS : true;
+  el.className = "note" + (old ? " warn" : "");
+  el.textContent = "作物名は作付けファイル（" + (asof ? asof.slice(5).replace("-", "/") + " 時点" : "日付不明") + "）から" +
+    (old ? "。古くなっています。定植したら新しいファイルを読み込んでください" : "");
+}
+
+/* ---------- 作業・数量・一言 ---------- */
+function buildTags() {
+  var box = $("#tags"); box.innerHTML = "";
+  C.TAGS.forEach(function (t) {
+    var b = document.createElement("button"); b.className = "tag"; b.textContent = t;
+    b.addEventListener("click", function () {
+      var i = st.tags.indexOf(t);
+      if (i >= 0) st.tags.splice(i, 1); else st.tags.push(t);
+      b.classList.toggle("on", i < 0);
+      refreshSprayHint(); refreshQtyOpts();
+    });
+    box.appendChild(b);
+  });
+}
+function refreshSprayHint() {
+  var el = $("#spray-hint");
+  if (st.tags.indexOf("防除") >= 0) {
+    el.className = "banner warn";
+    el.textContent = "防除は、農薬管理ページにも散布記録を付けてください（使用回数・収穫前日数の計算に必要）。" +
+      "日誌に「" + C.SPRAY_TODO + "」の印が入り、付けるまで日誌に件数が出ます。除草剤をまいたときも「防除」で。";
+  } else el.className = "banner";
+}
+function chipRow(box, items, cur, onPick) {
+  box.innerHTML = "";
+  items.forEach(function (it) {
+    var b = document.createElement("button"); b.className = "chip" + (it.v === cur ? " on" : ""); b.textContent = it.t;
+    b.addEventListener("click", function () { onPick(it.v === cur ? "" : it.v); });
+    box.appendChild(b);
+  });
+}
+function buildUnits() {
+  chipRow($("#units"), C.UNITS.map(function (u) { return { t: u, v: u }; }), st.unit, function (v) { st.unit = v; buildUnits(); });
+}
+// 数量が入っているとき：作業が複数なら「どの作業か」、畝が複数なら「合計か1畝あたりか」を出す
+function refreshQtyOpts() {
+  var hasQty = $("#qty").value !== "";
+  if (st.tags.indexOf(st.qtyFor) < 0) st.qtyFor = "";
+  var showFor = hasQty && st.tags.length > 1;
+  $("#qty-for-box").className = "sub" + (showFor ? " show" : "");
+  if (showFor) chipRow($("#qty-for"), st.tags.map(function (t) { return { t: t, v: t }; }), st.qtyFor,
+    function (v) { st.qtyFor = v; refreshQtyOpts(); });
+  var showPer = hasQty && bedCount() > 1;
+  $("#qty-per-box").className = "sub" + (showPer ? " show" : "");
+  if (showPer) chipRow($("#qty-per"), [{ t: "合計", v: "total" }, { t: "1畝あたり", v: "each" }], st.qtyPer,
+    function (v) { st.qtyPer = v; refreshQtyOpts(); });
+}
+function buildPhrases() {
+  var box = $("#phrases"); box.innerHTML = "";
+  C.PHRASES.forEach(function (p) {
+    var b = document.createElement("button"); b.className = "chip"; b.textContent = p;
+    b.addEventListener("click", function () {
+      var m = $("#memo").value.trim();
+      if (m.indexOf(p) < 0) $("#memo").value = m ? m + "、" + p : p;
+    });
+    box.appendChild(b);
+  });
+}
+
+function renderShots() {
+  var box = $("#shots"); box.innerHTML = "";
+  st.shots.forEach(function (s, i) {
+    var d = document.createElement("div"); d.className = "shot";
+    d.innerHTML = '<img alt="写真' + (i + 1) + '" src="' + s.thumb + '"><button aria-label="この写真を外す">×</button>';
+    d.querySelector("button").addEventListener("click", function () { st.shots.splice(i, 1); renderShots(); });
+    box.appendChild(d);
+  });
+}
+
+function makeThumb(file) {
+  var p = window.createImageBitmap
+    ? createImageBitmap(file, { imageOrientation: "from-image" }).catch(function () { return createImageBitmap(file); })
+    : Promise.reject(new Error("no bitmap"));
+  return p.then(function (bmp) {
+    var s = Math.min(1, 400 / Math.max(bmp.width, bmp.height));
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    return c.toDataURL("image/jpeg", 0.6);
+  });
+}
+
+/* ---------- 記録の一覧 ---------- */
+function renderRecent() {
+  return Box.all().then(function (recs) {
+    recs = recs.filter(function (r) { return r.id !== "__probe__"; })
+      .sort(function (a, b) { return (b.queued || "") < (a.queued || "") ? -1 : 1; });
+    var waiting = recs.filter(function (r) { return !r.exportedAt; }).length;
+    var ul = $("#recent"); ul.innerHTML = "";
+    if (!recs.length) ul.innerHTML = '<li><div class="s">まだありません</div></li>';
+    recs.slice(0, 30).forEach(function (r) {
+      var e = r.entry, np = r.photos ? Object.keys(r.photos).length : 0;
+      var li = document.createElement("li");
+      li.innerHTML = '<span class="st pill ' + (r.exportedAt ? "ok" : "warn") + '">' +
+        (r.exportedAt ? "ファイルにした<br>" + esc(md(r.exportedAt)) : "まだファイルにしていない") + '</span>' +
+        '<div class="t">' + esc(e.date.slice(5).replace("-", "/")) + "　" + esc(e.title) + '</div>' +
+        ((e.body || np) ? '<div class="s">' + esc(e.body) + (np ? (e.body ? "\n" : "") + "写真 " + np + " 枚" : "") + '</div>' : "");
+      // ファイルにする前の記録だけ、この端末で消せる（入れ間違いのやり直し用）
+      if (!r.exportedAt) {
+        var del = document.createElement("button"); del.className = "del"; del.textContent = "この記録を消す";
+        del.addEventListener("click", function () {
+          if (!confirm(e.date + "「" + e.title + "」を消します。よろしいですか。")) return;
+          Box.remove(r.id).then(renderRecent);
+        });
+        li.appendChild(del);
+      }
+      ul.appendChild(li);
+    });
+    $("#count").style.display = waiting ? "" : "none";
+    $("#count").textContent = "まだファイルにしていない記録 " + waiting + " 件";
+    // 古い未送信の警告
+    var days = C.oldestUnsentDays(recs);
+    var stale = $("#stale");
+    if (days >= STALE_DAYS) {
+      stale.className = "banner warn";
+      stale.textContent = Math.floor(days) + " 日前からファイルにしていない記録があります。「送るファイルを作る」で携帯へ送ってください。";
+    } else stale.className = "banner";
+    // 片付けボタン：対象件数を出す
+    var can = recs.filter(function (r) { return C.canPurge(r); }).length;
+    var wait = recs.filter(function (r) { return r.exportedAt && !C.canPurge(r); }).length;
+    $("#purge").textContent = "古い記録を片付ける（" + can + " 件）";
+    $("#purge").dataset.wait = wait;
+    return recs;
+  });
+}
+function showLast() {
+  var l = lsGet("field.lastExport", null), el = $("#last");
+  if (!l) { el.style.display = "none"; return; }
+  el.style.display = "block";
+  el.innerHTML = "最後に作ったファイル：<b>" + esc(l.name) + "</b><br>記録 <b>" + l.n + " 件</b>・写真 " + l.np + " 枚（" + esc(md(l.at)) + "）<br>" +
+    "携帯の日誌で読み込んだとき、<b>件数が同じか</b>確かめてください。";
+}
+
+function say(text, kind, where) { var m = $(where || "#msg"); m.className = "msg " + (kind || ""); m.textContent = text; }
+
+function hasInput() {
+  return bedCount() || st.tags.length || $("#qty").value !== "" || $("#memo").value.trim() || st.shots.length;
+}
+function clearForm() {
+  st.sel = {}; st.tags = []; st.unit = ""; st.qtyFor = ""; st.qtyPer = ""; st.shots = []; st.fromItem = null;
+  document.querySelectorAll(".cell.on,.tag.on").forEach(function (x) { x.classList.remove("on"); });
+  document.querySelectorAll(".bhead").forEach(function (x) { x.classList.remove("all", "part"); });
+  $("#qty").value = ""; $("#memo").value = "";
+  buildUnits(); renderShots(); showPicked(); refreshSprayHint(); refreshQtyOpts();
+}
+
+/* ---------- 保存（端末の中だけ） ---------- */
+function save() {
+  var rec = C.buildRecord({
+    date: $("#date").value, sel: selList(), tags: st.tags,
+    qty: $("#qty").value, unit: st.unit, qtyFor: st.qtyFor, qtyPer: st.qtyPer, memo: $("#memo").value,
+    shots: st.shots, plantings: st.plantings
+  });
+  if (!rec.ok) { say(rec.error, "err"); return; }
+  rec.queued = new Date().toISOString();
+  $("#save").disabled = true;
+  var from = st.fromItem;
+  Box.put(rec).then(function () {
+    say("保存しました：" + rec.entry.title, "ok");
+    if (from) { setInstState(from.inst, from.item, { status: "done", at: rec.queued, recId: rec.id }); renderInst(); }
+    clearForm();
+    renderRecent();
+  }).catch(function (e) {
+    say("保存できませんでした：" + e.message, "err");
+  }).then(function () { $("#save").disabled = false; });
+}
+
+/* ---------- 携帯へ送るファイルを作る ---------- */
+function download(text, name) {
+  var blob = new Blob([text], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+  return blob.size;
+}
+function doExport(all) {
+  Box.all().then(function (recs) {
+    recs = recs.filter(function (r) { return r.id !== "__probe__" && (all || !r.exportedAt); });
+    // 今の作業指示書の結果（終わった／途中まで／やめた／未着手）も入れる。次の相談で積み残しを引き継ぐため
+    var inst = lsGet("field.instruction", null);
+    var results = inst ? C.summarizeResults(inst, instState()[inst.id]) : null;
+    var marked = results ? results.items.filter(function (i) { return i.status !== "todo"; }).length : 0;
+    if (!recs.length && !marked) { say(all ? "記録がありません" : "まだファイルにしていない記録はありません", "err", "#send-msg"); return; }
+    var ex = C.buildExport(recs, null, results);
+    var size = download(JSON.stringify(ex.payload), ex.fileName);
+    var now = new Date().toISOString();
+    lsSet("field.lastExport", { name: ex.fileName, n: ex.entries, np: ex.photoCount, at: now });
+    // 「ファイルにした」日時を付ける。取り込めたかはここでは分からないので、片付けは7日後から
+    return Promise.all(recs.map(function (r) { r.exportedAt = r.exportedAt || now; return Box.put(r); })).then(function () {
+      say(ex.fileName + " を作りました（" + Math.max(1, Math.round(size / 1024)) + "KB" +
+        (results ? "・指示書の結果つき" : "") + "）。「ダウンロード」から PC（または携帯）へ移してください。", "ok", "#send-msg");
+      showLast(); renderRecent();
+    });
+  }).catch(function (e) { say("ファイルを作れませんでした：" + e.message, "err", "#send-msg"); });
+}
+function purge() {
+  Box.all().then(function (recs) {
+    var done = recs.filter(function (r) { return C.canPurge(r); });
+    var wait = recs.filter(function (r) { return r.exportedAt && !C.canPurge(r); }).length;
+    if (!done.length) {
+      say("片付けられる記録はありません。ファイルにしてから " + C.PURGE_DAYS + " 日たった記録だけ片付けられます" +
+        (wait ? "（待っている記録 " + wait + " 件）" : ""), "", "#send-msg");
+      return;
+    }
+    if (!confirm("ファイルにしてから " + C.PURGE_DAYS + " 日以上たった記録 " + done.length + " 件を、この端末から消します。\n\n" +
+      "携帯の農園日誌に入っていることを確かめましたか？\n消した記録は、この端末からは戻せません。")) return;
+    return Promise.all(done.map(function (r) { return Box.remove(r.id); })).then(function () {
+      say(done.length + " 件を片付けました", "ok", "#send-msg"); renderRecent();
+    });
+  });
+}
+function importCrops(file) {
+  var r = new FileReader();
+  r.onload = function () {
+    var obj = null, list = null;
+    try { obj = JSON.parse(r.result); list = C.parsePlantings(obj); } catch (_) {}
+    if (!list) { say("作付けのファイルとして読めませんでした（農園アプリの「エクスポート」で作ったファイルを選んでください）", "err", "#send-msg"); return; }
+    st.plantings = list;
+    lsSet("field.plantings", list);
+    lsSet("field.plantingsAsOf", C.plantingsAsOf(obj));
+    var lost = buildMap(); showCropsAsOf();
+    say("作付け " + list.length + " 件を読み込みました。畝に作物名が出ます。" + (lost ? "（選んでいたマスの一部は区切りが変わったので外しました）" : ""), "ok", "#send-msg");
+  };
+  r.onerror = function () { say("ファイルを読めませんでした", "err", "#send-msg"); };
+  r.readAsText(file);
+}
+
+/* ---------- 作業指示書 ---------- */
+// 終わった印：{ 指示書id: { 項目id: { status:"done"|"part"|"skip", at, recId } } }
+function instState() { return lsGet("field.instDone", {}); }
+function setInstState(instId, itemId, v) {
+  var all = instState(); all[instId] = all[instId] || {};
+  if (v) all[instId][itemId] = v; else delete all[instId][itemId];
+  lsSet("field.instDone", all);
+}
+function setView(v) {
+  document.body.classList.toggle("view-inst", v === "inst");
+  document.body.classList.toggle("view-rec", v !== "inst");
+  $("#tab-inst").classList.toggle("on", v === "inst");
+  $("#tab-rec").classList.toggle("on", v !== "inst");
+  lsSet("field.view", v);
+  window.scrollTo(0, 0);
+}
+function renderInst() {
+  var inst = lsGet("field.instruction", null), box = $("#inst");
+  if (!inst) {
+    box.innerHTML = '<div class="empty">作業指示書はまだ入っていません。<br>チャットで作った指示書の <b>JSON ファイル</b>を携帯から Bluetooth などでこの端末へ送り、下のボタンで読み込んでください。</div>';
+    $("#inst-pick").textContent = "作業指示書のファイルを読み込む";
+    return;
+  }
+  var done = instState()[inst.id] || {};
+  var nDone = 0, nAll = 0;
+  box.innerHTML = '<div class="inst-title">' + esc(inst.title) + '</div>' +
+    inst.notes.map(function (n) { return '<div class="inst-note">' + esc(n) + '</div>'; }).join("");
+  inst.sections.forEach(function (sec) {
+    var h = document.createElement("div"); h.className = "sec";
+    h.innerHTML = esc(sec.name) + (sec.note ? "<small>" + esc(sec.note) + "</small>" : "");
+    box.appendChild(h);
+    sec.items.forEach(function (it) {
+      nAll++;
+      var d = done[it.id];
+      if (d && d.status !== "skip") nDone++;
+      var c = document.createElement("div"); c.className = "card" + (d ? " done" : "");
+      c.innerHTML = '<div class="ct">' + (it.label ? '<span class="lb">' + esc(it.label) + '</span>' : "") + esc(it.title) + '</div>' +
+        (it.where ? '<div class="wh">📍 ' + esc(it.where) + '</div>' : "") +
+        (it.steps.length ? '<ol class="steps">' + it.steps.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ol>" : "");
+      var acts = document.createElement("div"); acts.className = "acts";
+      if (d) {
+        var stt = document.createElement("div");
+        stt.className = "stt" + (d.status === "done" ? "" : " part");
+        stt.textContent = (d.status === "done" ? "✔ 終わった" : d.status === "part" ? "◐ 途中まで" : "— 今回はやめた") +
+          "（" + md(d.at) + (d.recId ? "・日誌に記録" : "") + "）";
+        c.appendChild(stt);
+        acts.appendChild(btn("取り消す", "", function () { undoItem(inst, it, d); }));
+      } else {
+        acts.appendChild(btn("終わった", "fin", function () { finishItem(inst, it, "done"); }));
+        acts.appendChild(btn("途中まで", "", function () { finishItem(inst, it, "part"); }));
+        acts.appendChild(btn("直して記録", "", function () { toForm(inst, it); }));
+        acts.appendChild(btn("やめた", "", function () { setInstState(inst.id, it.id, { status: "skip", at: new Date().toISOString() }); renderInst(); }));
+      }
+      c.appendChild(acts);
+      box.appendChild(c);
+    });
+  });
+  var top = document.createElement("div"); top.className = "inst-note";
+  top.style.cssText = "background:var(--okbg);color:var(--ok)";
+  top.textContent = "進み具合：" + nDone + " / " + nAll + " 件";
+  box.insertBefore(top, box.children[1] || null);
+  if (inst.bring.length) {
+    var checks = lsGet("field.instBring", {})[inst.id] || {};
+    var b = document.createElement("div"); b.className = "bring";
+    b.innerHTML = "<div class='sec' style='margin-top:4px'>持ち物</div>";
+    inst.bring.forEach(function (g, gi) {
+      if (g.group) { var h3 = document.createElement("h3"); h3.textContent = g.group; b.appendChild(h3); }
+      g.items.forEach(function (t, ii) {
+        var key = gi + "-" + ii, on = !!checks[key];
+        var l = document.createElement("label"); l.className = on ? "chk" : "";
+        l.innerHTML = '<input type="checkbox"' + (on ? " checked" : "") + '><span>' + esc(t) + "</span>";
+        l.querySelector("input").addEventListener("change", function (e) {
+          var all = lsGet("field.instBring", {}); all[inst.id] = all[inst.id] || {};
+          all[inst.id][key] = e.target.checked; lsSet("field.instBring", all);
+          l.className = e.target.checked ? "chk" : "";
+        });
+        b.appendChild(l);
+      });
+    });
+    box.appendChild(b);
+  }
+  $("#inst-pick").textContent = "別の作業指示書を読み込む";
+}
+function btn(t, cls, fn) { var b = document.createElement("button"); b.textContent = t; if (cls) b.className = cls; b.addEventListener("click", fn); return b; }
+
+// 「終わった」「途中まで」→ そのまま日誌の記録にする（畝・作業は指示書から）
+function finishItem(inst, it, status) {
+  var rec = C.recordFromItem(it, { status: status, date: $("#date").value || C.todayStr(), plantings: st.plantings });
+  if (!rec.ok) {
+    if (rec.needForm) { say("この項目は畝か作業が指示書にないので、入力画面で補ってください", "err", "#inst-msg"); toForm(inst, it); return; }
+    say(rec.error, "err", "#inst-msg"); return;
+  }
+  rec.queued = new Date().toISOString();
+  Box.put(rec).then(function () {
+    setInstState(inst.id, it.id, { status: status, at: rec.queued, recId: rec.id });
+    say("日誌の記録にしました：" + rec.entry.title, "ok", "#inst-msg");
+    renderInst(); renderRecent();
+  }).catch(function (e) { say("保存できませんでした：" + e.message, "err", "#inst-msg"); });
+}
+// 取り消し：まだファイルにしていなければ記録も消す
+function undoItem(inst, it, d) {
+  var go = function () { setInstState(inst.id, it.id, null); renderInst(); renderRecent(); };
+  if (!d.recId) return go();
+  Box.all().then(function (recs) {
+    var r = recs.filter(function (x) { return x.id === d.recId; })[0];
+    if (r && r.exportedAt) {
+      if (!confirm("この記録はもうファイルにしています。印だけ外します（日誌の記録は、日誌側で消してください）。")) return;
+      return go();
+    }
+    if (!confirm("「" + it.title + "」の終わった印と、その記録を消します。よろしいですか。")) return;
+    return Box.remove(d.recId).then(go);
+  });
+}
+// 「直して記録」：指示書の内容を入力画面に入れて、記録するタブへ
+function toForm(inst, it) {
+  clearForm();
+  it.beds.forEach(function (id) {
+    var col = document.querySelector('.bed[data-bed="' + id + '"]');
+    if (!col) return;
+    st.sel[id] = {};
+    col._segs.forEach(function (s) { st.sel[id][s.from + "-" + s.to] = [s.from, s.to]; });
+    paintBed(col, col._segs, true);
+  });
+  st.tags = it.tags.slice();
+  document.querySelectorAll(".tag").forEach(function (b) { b.classList.toggle("on", st.tags.indexOf(b.textContent) >= 0); });
+  if (it.qty !== "") { $("#qty").value = it.qty; st.unit = it.unit; st.qtyFor = it.qtyFor; st.qtyPer = "total"; buildUnits(); }
+  $("#memo").value = "指示書「" + (it.label ? it.label + " " : "") + it.title + "」" + (it.where ? "　場所：" + it.where : "");
+  st.fromItem = { inst: inst.id, item: it.id };
+  showPicked(); refreshSprayHint(); refreshQtyOpts();
+  setView("rec");
+  say("指示書の内容を入れました。直してから「保存」を押してください", "ok");
+}
+function importInst(file) {
+  var r = new FileReader();
+  r.onload = function () {
+    var inst = null;
+    try { inst = C.parseInstruction(JSON.parse(r.result)); } catch (_) {}
+    if (!inst) { say("作業指示書のファイルとして読めませんでした（app が farm-instruction の JSON を選んでください）", "err", "#inst-msg"); return; }
+    lsSet("field.instruction", inst);
+    var n = inst.sections.reduce(function (a, s) { return a + s.items.length; }, 0);
+    say("「" + inst.title + "」を読み込みました（" + n + " 件）", "ok", "#inst-msg");
+    renderInst();
+  };
+  r.onerror = function () { say("ファイルを読めませんでした", "err", "#inst-msg"); };
+  r.readAsText(file);
+}
+
+function setNet() {
+  var n = $("#net");
+  if (navigator.onLine) { n.textContent = "ネットにつながっています（Wi-Fiは切るのがおすすめ）"; n.className = "pill warn"; }
+  else { n.textContent = "ネット：切断中（このままで使えます）"; n.className = "pill ok"; }
+}
+
+/* ---------- 起動 ---------- */
+function boot() {
+  $("#date").value = C.todayStr();
+  st.plantings = lsGet("field.plantings", null);
+  if (lsGet("field.night", false)) { document.body.classList.add("night"); $("#mode").textContent = "昼用の画面"; }
+  buildMap(); showCropsAsOf();
+  buildTags(); buildUnits(); buildPhrases(); renderShots(); refreshQtyOpts(); setNet(); showLast();
+  renderInst();
+  // 指示書が入っていれば指示書の画面から始める
+  setView(lsGet("field.view", lsGet("field.instruction", null) ? "inst" : "rec"));
+  Promise.all([selfTest(), askPersist()]).then(function (r) {
+    st.storeOk = r[0];
+    if (!r[0]) {
+      $("#banner").className = "banner err";
+      $("#banner").textContent = "この開き方では、記録を端末に保存できません。保存しても消える恐れがあります。";
+    }
+    renderRecent();
+  });
+}
+
+$("#date").addEventListener("change", function () {
+  var lost = buildMap(); refreshQtyOpts();
+  if (lost) say("日付を変えたので、作付けの区切りが変わったマスの選択を外しました。選び直してください。", "err");
+});
+$("#qty").addEventListener("input", refreshQtyOpts);
+$("#minus").addEventListener("click", function () { var v = Number($("#qty").value) || 0; $("#qty").value = Math.max(0, v - 1) || ""; refreshQtyOpts(); });
+$("#plus").addEventListener("click", function () { var v = Number($("#qty").value) || 0; $("#qty").value = v + 1; refreshQtyOpts(); });
+$("#shoot").addEventListener("click", function () { $("#cam").click(); });
+$("#cam").addEventListener("change", function (e) {
+  var f = e.target.files && e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  say("写真を縮めています…");
+  makeThumb(f).then(function (t) { st.shots.push({ thumb: t, file: f.name }); renderShots(); say(""); })
+    .catch(function () { say("この写真は読み込めませんでした", "err"); });
+});
+$("#save").addEventListener("click", save);
+$("#clear").addEventListener("click", function () {
+  if (hasInput() && !confirm("入力中の内容（畝・作業・数量・一言・写真）をすべて消します。よろしいですか。")) return;
+  clearForm(); say("");
+});
+$("#tab-inst").addEventListener("click", function () { setView("inst"); });
+$("#tab-rec").addEventListener("click", function () { setView("rec"); });
+$("#inst-pick").addEventListener("click", function () { $("#inst-file").click(); });
+$("#inst-file").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) importInst(f); });
+$("#export").addEventListener("click", function () { doExport(false); });
+$("#export-all").addEventListener("click", function () { doExport(true); });
+$("#purge").addEventListener("click", purge);
+$("#crops-pick").addEventListener("click", function () { $("#crops-file").click(); });
+$("#crops-file").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) importCrops(f); });
+$("#mode").addEventListener("click", function () {
+  var night = document.body.classList.toggle("night");
+  $("#mode").textContent = night ? "昼用の画面" : "夜用の画面";
+  lsSet("field.night", night);
+});
+window.addEventListener("online", setNet);
+window.addEventListener("offline", setNet);
+
+boot();
+</script>
+</body>
+</html>

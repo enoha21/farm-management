@@ -91,18 +91,18 @@
     const CROP_FAMILIES = {
       "ナス科":      { minYears: 3, color: "#dc2626", crops: ["トマト","ミニトマト","ナス","ピーマン","パプリカ","シシトウ","トウガラシ","唐辛子","ジャガイモ"] },
       "ウリ科":      { minYears: 2, color: "#f97316", crops: ["キュウリ","カボチャ","スイカ","メロン","ゴーヤ","ゴーヤー","ズッキーニ","ヘチマ","トウガン","冬瓜","マクワウリ"] },
-      "アブラナ科":  { minYears: 2, color: "#2563eb", crops: ["キャベツ","ブロッコリー","カリフラワー","ダイコン","大根","ハクサイ","白菜","コマツナ","小松菜","カブ","蕪","チンゲンサイ","チンゲン菜","ミズナ","水菜","ケール","コールラビ","ルッコラ","ロケット","ラディッシュ","二十日大根","野沢菜","ノザワナ","カラシナ","からし菜","菜の花","アブラナ","芽キャベツ","メキャベツ","クレソン"] },
+      "アブラナ科":  { minYears: 2, color: "#2563eb", crops: ["キャベツ","ブロッコリー","カリフラワー","ダイコン","大根","ハクサイ","白菜","コマツナ","小松菜","カブ","蕪","チンゲンサイ","チンゲン菜","ミズナ","水菜","ケール","コールラビ","ルッコラ","ロケット","西洋わさび","西洋ワサビ","ホースラディッシュ","タアサイ","タァツァイ","ターサイ","タアツァイ","ラディッシュ","二十日大根","野沢菜","ノザワナ","カラシナ","からし菜","菜の花","アブラナ","芽キャベツ","メキャベツ","クレソン"] },
       "セリ科":      { minYears: 3, color: "#f59e0b", crops: ["ニンジン","人参","パセリ","セロリ","ミツバ","三つ葉","コリアンダー","パクチー","ディル","フェンネル","アシタバ","明日葉"] },
-      "マメ科":      { minYears: 2, color: "#22c55e", crops: ["インゲン","サヤインゲン","エダマメ","枝豆","ソラマメ","空豆","エンドウ","エンドウ豆","スナップエンドウ","サヤエンドウ","さやえんどう","グリーンピース","落花生","ラッカセイ","ダイズ","大豆"] },
-      "キク科":      { minYears: 2, color: "#8b5cf6", crops: ["レタス","サニーレタス","リーフレタス","サラダ菜","シュンギク","春菊","ゴボウ","牛蒡","チコリ","エンダイブ","アーティチョーク","ヤーコン","ステビア"] },
+      "マメ科":      { minYears: 2, color: "#22c55e", crops: ["インゲン","サヤインゲン","エダマメ","枝豆","ソラマメ","空豆","エンドウ","エンドウ豆","スナップエンドウ","サヤエンドウ","さやえんどう","グリーンピース","落花生","ラッカセイ","ダイズ","大豆","アピオス","シカクマメ","つるなしインゲン","つるありインゲン","モロッコインゲン"] },
+      "キク科":      { minYears: 2, color: "#8b5cf6", crops: ["レタス","サニーレタス","リーフレタス","サラダ菜","シュンギク","春菊","ゴボウ","牛蒡","チコリ","エンダイブ","アーティチョーク","ヤーコン","ステビア","キクイモ","菊芋","マリーゴールド"] },
       "ヒユ科":      { minYears: 2, color: "#eab308", crops: ["ホウレンソウ","ほうれん草","スイスチャード","フダンソウ","ビーツ","ビート","テンサイ"] },
-      "ヒガンバナ科": { minYears: 2, color: "#ec4899", crops: ["タマネギ","玉ねぎ","ニンニク","にんにく","ネギ","葱","ニラ","韮","ラッキョウ","らっきょう","アサツキ","浅葱","リーキ","ポロネギ","ワケギ","わけぎ"] },
+      "ヒガンバナ科": { minYears: 2, color: "#ec4899", crops: ["タマネギ","玉ねぎ","ニンニク","にんにく","ネギ","葱","ニラ","韮","ラッキョウ","らっきょう","アサツキ","浅葱","リーキ","ポロネギ","ワケギ","わけぎ","長ネギ","長葱","白ネギ","青ネギ","葉ネギ","九条ネギ","下仁田ネギ"] },
       "シソ科":      { minYears: 1, color: "#84cc16", crops: ["バジル","シソ","紫蘇","大葉","オオバ","ミント","ローズマリー","タイム","セージ","オレガノ","ラベンダー","メボウキ","レモンバーム"] },
-      "ショウガ科":  { minYears: 3, color: "#fb7185", crops: ["ショウガ","生姜","ミョウガ","茗荷"] },
+      "ショウガ科":  { minYears: 3, color: "#fb7185", crops: ["ショウガ","生姜","ミョウガ","茗荷","ウコン","鬱金"] },
       "サトイモ科":  { minYears: 3, color: "#92400e", crops: ["サトイモ","里芋","コンニャク","こんにゃく"] },
-      "ヤマノイモ科":{ minYears: 3, color: "#78716c", crops: ["ヤマイモ","山芋","ナガイモ","長芋","ジネンジョ","自然薯"] },
-      "イネ科":      { minYears: 1, color: "#65a30d", crops: ["トウモロコシ","とうもろこし","スイートコーン"] },
-      "アオイ科":    { minYears: 2, color: "#0d9488", crops: ["オクラ"] },
+      "ヤマノイモ科":{ minYears: 3, color: "#78716c", crops: ["ヤマイモ","山芋","ナガイモ","長芋","ジネンジョ","自然薯","ツクネイモ","イチョウイモ","ヤマトイモ"] },
+      "イネ科":      { minYears: 1, color: "#65a30d", crops: ["トウモロコシ","とうもろこし","スイートコーン","エンバク","大麦","オオムギ","ソルゴー","ライムギ"] },
+      "アオイ科":    { minYears: 2, color: "#0d9488", crops: ["オクラ","モロヘイヤ"] },
       "バラ科":      { minYears: 4, color: "#e11d48", crops: ["イチゴ","苺"] },
       "ユリ科":      { minYears: 2, color: "#06b6d4", crops: ["アスパラガス"] },
       "トウダイグサ科": { minYears: 3, color: "#854d0e", crops: ["キャッサバ"] },
@@ -263,6 +263,7 @@
           const data = JSON.parse(saved);
           appState.plantings = data.plantings || [];
           appState.plans = data.plans || [];
+          normalizeFamilies();
         }
       } catch(e) {}
     }
@@ -281,6 +282,8 @@
         if (data) {
           appState.plantings = data.plantings || [];
           appState.plans = data.plans || [];
+          // 科の付け直しは画面の中だけ（世代バックアップ ensureDailyBackup には元の data のまま退避される）
+          normalizeFamilies();
           try { localStorage.setItem('farmAppData', JSON.stringify({ plantings: appState.plantings, plans: appState.plans })); } catch(e) {}
           // その日最初の状態を世代バックアップとして退避（編集前の姿が残る）
           ensureDailyBackup(data);
@@ -296,17 +299,81 @@
       updateSyncIndicator();
     }
 
+    // 作物名から科を決める。完全一致が無ければ、品種のかっこ書き・株数などを外した名前でも探す
+    //（「ニンニク（青森ホワイト六片）」「ジャガイモ（キタアカリ）10株」→ ニンニク・ジャガイモ）
     function findFamily(name) {
-      for (const [fam, data] of Object.entries(CROP_FAMILIES)) {
-        if (fam !== "その他" && data.crops.includes(name)) return fam;
-      }
-      return "その他";
+      const lookup = (n) => {
+        for (const [fam, data] of Object.entries(CROP_FAMILIES)) {
+          if (fam !== "その他" && data.crops.includes(n)) return fam;
+        }
+        return null;
+      };
+      const raw = String(name || '').trim();
+      const base = raw.split(/[（(]/)[0].replace(/[0-9０-９]+\s*(株|本|個|粒|袋)$/, '').trim();
+      return lookup(raw) || (base && lookup(base)) || "その他";
     }
+
+    // 登録済みの記録で科が「その他」のものを、今の作物一覧で付け直す（作物一覧に名前を足したときのため）。
+    // 画面の中だけで直し、次に保存したときにクラウドへ反映される。手で選んだ科（その他以外）は変えない。
+    function normalizeFamilies() {
+      let n = 0;
+      const fix = (p) => {
+        if (!p || !p.cropName || (p.cropFamily && p.cropFamily !== 'その他')) return p;
+        const fam = findFamily(p.cropName);
+        if (fam === 'その他') return p;
+        n++;
+        return Object.assign({}, p, { cropFamily: fam });
+      };
+      appState.plantings = (appState.plantings || []).map(fix);
+      appState.plans = (appState.plans || []).map(fix);
+      return n;
+    }
+
+    // ========== 連作の間隔（月単位） ==========
+    // 前の作物が畝を使い終えた日（収穫日）から、次の作物を植える日までの間隔を「月」で数え、
+    // 科ごとの目安（minYears × 12か月）と比べる。1月収穫と12月収穫を同じ年として扱わないため。
+    //  - 収穫済：収穫日（無ければ植付日）
+    //  - 失敗：収穫日が今日までの日付ならその日まで畝にあった。無い／先の日付（予定のまま）なら植付日
+    //  - 栽培中（計画の点検用）：収穫予定日。無ければ今日
+    // year フィールド（植付日の年。履歴の年別表示に使う）は変えない。
+    function rotationEndDate(p) {
+      if (p.status === 'failed') return (p.harvestDate && p.harvestDate <= todayStr()) ? p.harvestDate : (p.plantDate || '');
+      if (p.status === 'completed') return p.harvestDate || p.plantDate || '';
+      return p.harvestDate || todayStr();
+    }
+    // a から b まで何か月か（日が足りなければ1か月引く）。a,b は YYYY-MM-DD
+    function monthsBetween(a, b) {
+      const ay = +a.slice(0, 4), am = +a.slice(5, 7), ad = +a.slice(8, 10) || 1;
+      const by = +b.slice(0, 4), bm = +b.slice(5, 7), bd = +b.slice(8, 10) || 1;
+      return (by - ay) * 12 + (bm - am) - (bd < ad ? 1 : 0);
+    }
+    function fmtMonths(m) {
+      const y = Math.floor(m / 12), r = m % 12;
+      return (y ? y + '年' : '') + (r || !y ? r + 'か月' : '');
+    }
+    // 畝の中の場所（区間 from〜to ％、北端0・南端100）も見る。同じ畝でも端と端なら連作として扱わない。
+    // 病原菌の広がる距離は作物・病気で違い決まった値がないので、間が ROTATION_MARGIN ％以内なら隣として含める
+    // （畝長約9mで5％≒45cm、株間1つ分ほど）。
+    const ROTATION_MARGIN = 5;
+    function rangesNear(a, b) {
+      const af = a.from == null ? 0 : +a.from, at = a.to == null ? 100 : +a.to;
+      const bf = b.from == null ? 0 : +b.from, bt = b.to == null ? 100 : +b.to;
+      return af < bt + ROTATION_MARGIN && bf < at + ROTATION_MARGIN;
+    }
+    function rangeText(p) { return (p.from == null ? 0 : p.from) + '〜' + (p.to == null ? 100 : p.to) + '%'; }
+
+    // rotationEndDate がどの日付か（警告の文言用）
+    function rotationEndLabel(p) {
+      if (p.status === 'failed') return (p.harvestDate && p.harvestDate <= todayStr()) ? '失敗で終了' : '植付（その後失敗）';
+      if (p.status === 'completed') return p.harvestDate ? '収穫' : '植付（収穫日なし）';
+      return '収穫予定';
+    }
+    function fmtYM(d) { return parseInt(d.slice(0, 4)) + '年' + parseInt(d.slice(5, 7)) + '月'; }
+    function addYearsYM(d, n) { return (parseInt(d.slice(0, 4)) + n) + '年' + parseInt(d.slice(5, 7)) + '月'; }
 
     // ========== 連作障害警告計算 ==========
     function calculateWarnings() {
       const warnings = [];
-      const currentYear = new Date().getFullYear();
 
       const activePlantings = appState.plantings.filter(p => p.status === 'active' || p.status === 'planned');
 
@@ -314,19 +381,26 @@
         const fam = active.cropFamily;
         if (!fam || fam === 'その他' || !CROP_FAMILIES[fam]) return;
         const minYears = CROP_FAMILIES[fam].minYears;
+        const start = active.plantDate || todayStr();
 
-        const pastSame = appState.plantings.filter(p =>
-          p.id !== active.id &&
-          p.ridgeId === active.ridgeId &&
-          p.cropFamily === fam &&
-          (p.status === 'completed' || p.status === 'failed') &&
-          (currentYear - p.year) > 0 &&
-          (currentYear - p.year) < minYears
-        );
+        // 今の作付けより前に畝を使い終えた同じ科で、目安の月数がたっていないもの（並んで育てていたものは除く）
+        const pastSame = appState.plantings.filter(p => {
+          if (p.id === active.id || p.ridgeId !== active.ridgeId || p.cropFamily !== fam) return false;
+          if (!rangesNear(p, active)) return false;   // 同じ畝でも離れた場所なら連作ではない
+          if (!(p.status === 'completed' || p.status === 'failed')) return false;
+          // 失敗してから2か月以内のまき直し・植え直しは、連作ではなく同じ作のやり直しとして数えない
+          if (p.status === 'failed' && p.plantDate && monthsBetween(p.plantDate, start) < 2) return false;
+          const end = rotationEndDate(p);
+          if (!end || end > start) return false;
+          return monthsBetween(end, start) < minYears * 12;
+        });
 
         if (pastSame.length > 0) {
-          const lastYear = Math.max(...pastSame.map(p => p.year));
-          const gap = currentYear - lastYear;
+          const last = pastSame.slice().sort((a, b) => rotationEndDate(b).localeCompare(rotationEndDate(a)))[0];
+          const end = rotationEndDate(last);
+          const months = monthsBetween(end, start);
+          const lastYear = parseInt(end.slice(0, 4));
+          const gap = Math.floor(months / 12);
           const ridge = RIDGES.find(r => r.id === active.ridgeId);
           const field = FIELDS.find(f => f.id === ridge.field);
 
@@ -338,10 +412,11 @@
             lastYear,
             gap,
             minYears,
-            severity: gap <= 1 ? 'critical' : 'warning',
+            months,
+            severity: months < 12 ? 'critical' : 'warning',
             fieldName: field.name,
             ridgeNo: ridge.no,
-            message: `${field.name} 畝${ridge.no}: ${active.cropName}（${fam}）は${lastYear}年にも作付けされています。${fam}は${minYears}年間の輪作が推奨されます。（前回から${gap}年）`
+            message: `${field.name} 畝${ridge.no}: ${active.cropName}（${fam}・${rangeText(active)}）は、同じ場所の${last.cropName}（${rangeText(last)}）が${fmtYM(end)}に${rotationEndLabel(last)}してから${fmtMonths(months)}で植えています。${fam}は${minYears}年あけるのが目安です（${addYearsYM(end, minYears)}以降）`
           });
         }
       });
@@ -374,16 +449,21 @@
       const pastSame = appState.plantings.filter(p =>
         p.ridgeId === plan.ridgeId &&
         p.cropFamily === fam &&
+        rangesNear(p, plan) &&   // 同じ畝でも離れた場所なら連作ではない
         (p.status === 'completed' || p.status === 'active' || p.status === 'failed')
       );
+      // 計画の開始月の1日から、前の作物が畝を使い終えた日までを月で数える
+      const planStart = /^\d{4}-\d{2}$/.test(plan.startMonth || '') ? plan.startMonth + '-01' : planStartYear + '-01-01';
       pastSame.forEach(p => {
-        const gap = planStartYear - p.year;
-        if (gap >= 0 && gap < minYears) {
+        const end = rotationEndDate(p);
+        if (!end || end > planStart) return;   // 計画の開始時にまだ植わっている作物は、連作ではなく場所の重なり
+        const months = monthsBetween(end, planStart);
+        if (months < minYears * 12) {
           const ridge = RIDGES.find(r => r.id === plan.ridgeId);
           const field = FIELDS.find(f => f.id === ridge.field);
           warnings.push({
-            severity: gap <= 1 ? 'critical' : 'warning',
-            message: `${field.name} 畝${ridge.no}：${p.cropName}（${fam}）を${p.year}年に作付け済。${minYears}年輪作が必要です（あと${minYears - gap}年）`
+            severity: months < 12 ? 'critical' : 'warning',
+            message: `${field.name} 畝${ridge.no}：${p.cropName}（${fam}・${rangeText(p)}）が${fmtYM(end)}に${rotationEndLabel(p)}→計画の開始まで${fmtMonths(months)}。${minYears}年あけるのが目安です（${addYearsYM(end, minYears)}以降）`
           });
         }
       });
@@ -903,6 +983,7 @@
             const newPlans = data.plans.filter(p => !existingPlanIds.has(p.id));
             appState.plans = [...appState.plans, ...newPlans];
           }
+          normalizeFamilies();
           autoSave();
           alert(`読み込み完了：作付け${newItems.length}件を追加しました（重複スキップ${incoming.length - newItems.length}件）`);
           render();

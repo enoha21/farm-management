@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>作業指示書の印刷</title>
+<!-- パソコンで開いて使う。作業指示書の JSON（タブレットに入れるのと同じファイル）を A4 に印刷する。
+     通信はしない。 -->
+<style>
+:root{--ink:#111;--ink2:#444;--line:#999;--accent:#1f6f3a;--warn:#a8550b;--warnbg:#fff3e0}
+*{box-sizing:border-box}
+body{margin:0;background:#e9ece6;color:var(--ink);font-family:"Yu Gothic","Hiragino Sans","Noto Sans JP",sans-serif;font-size:13px;line-height:1.5}
+.ctrl{max-width:210mm;margin:16px auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15px}
+.ctrl button{min-height:44px;padding:0 18px;border:2px solid #9aa58f;border-radius:10px;background:#fff;font:inherit;cursor:pointer}
+.ctrl .go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.ctrl .msg{color:#b3261e;font-weight:700}
+#drop{max-width:210mm;margin:0 auto 16px;border:2px dashed #9aa58f;border-radius:12px;padding:18px;text-align:center;color:#555;background:#fff}
+#drop.over{background:#e6f2e8}
+
+/* A4 1枚分の見た目 */
+.page{width:210mm;min-height:297mm;margin:0 auto 24px;background:#fff;padding:12mm 12mm 10mm;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+h1{font-size:19px;margin:0 0 4px;border-bottom:3px solid var(--accent);padding-bottom:4px}
+.note{background:var(--warnbg);color:var(--warn);border-left:5px solid var(--warn);padding:4px 8px;margin:4px 0;font-weight:700;font-size:12.5px}
+.sec{margin:10px 0 2px;font-size:14.5px;font-weight:700;color:var(--accent)}
+.sec small{font-weight:400;color:var(--ink2);margin-left:8px;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:2px}
+td{border:1px solid var(--line);padding:4px 6px;vertical-align:top}
+td.ck{width:9mm;text-align:center;font-size:18px;line-height:1}
+td.lb{width:17mm;font-weight:700;white-space:nowrap}
+td.tt{width:52mm}
+td.tt b{font-size:13.5px}
+td.tt .wh{color:var(--ink2);font-size:12px;margin-top:2px}
+td.st{font-size:12.5px}
+.bring{margin-top:12px;border:1px solid var(--line);padding:6px 8px;columns:2;column-gap:10mm}
+.bring h3{font-size:13px;margin:4px 0 2px;break-after:avoid}
+.bring div{break-inside:avoid;font-size:12.5px}
+.foot{margin-top:10px;font-size:11px;color:var(--ink2);border-top:1px solid var(--line);padding-top:4px}
+.memo{margin-top:8px;border:1px solid var(--line);height:28mm;padding:4px 6px;font-size:11px;color:var(--ink2)}
+
+@media print{
+  @page{size:A4 portrait;margin:0}
+  body{background:#fff}
+  .ctrl,#drop{display:none}
+  .page{margin:0;box-shadow:none;width:auto;min-height:auto}
+  tr{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<div class="ctrl">
+  <button id="pick">作業指示書のファイルを選ぶ</button>
+  <input type="file" id="file" accept="application/json,.json" hidden>
+  <button class="go" id="print" disabled>印刷する（A4）</button>
+  <span class="msg" id="msg"></span>
+</div>
+<div id="drop">ここに作業指示書の JSON ファイルをドラッグしても開けます</div>
+<div id="out"></div>
+
+<script src="core.js"></script>
+<script>
+var C = window.FieldCore;
+var $ = function (s) { return document.querySelector(s); };
+var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); };
+
+// 指示書の畝ID（F1R5 など）を「北畝2」の書き方にする（場所の欄が空のとき用）
+function bedsText(beds) {
+  return beds.map(function (b) { return (b[1] === "1" ? "北畝" : "南畝") + C.uneNo(b); }).join("・");
+}
+
+function render(inst) {
+  var h = '<div class="page"><h1>' + esc(inst.title) + '</h1>';
+  inst.notes.forEach(function (n) { h += '<div class="note">' + esc(n) + '</div>'; });
+  inst.sections.forEach(function (s) {
+    h += '<div class="sec">' + esc(s.name) + (s.note ? '<small>' + esc(s.note) + '</small>' : '') + '</div><table>';
+    s.items.forEach(function (it) {
+      var where = it.where || bedsText(it.beds);
+      var qty = it.qty !== "" ? "（" + (it.tags.length > 1 ? it.qtyFor + " " : "") + it.qty + it.unit + "）" : "";
+      h += '<tr><td class="ck">□</td><td class="lb">' + esc(it.label) + '</td>' +
+        '<td class="tt"><b>' + esc(it.title) + '</b>' + esc(qty) + (where ? '<div class="wh">' + esc(where) + '</div>' : '') + '</td>' +
+        '<td class="st">' + it.steps.map(esc).join(" → ") + '</td></tr>';
+    });
+    h += '</table>';
+  });
+  if (inst.bring.length) {
+    h += '<div class="sec">持ち物</div><div class="bring">';
+    inst.bring.forEach(function (g) {
+      h += '<div>' + (g.group ? '<h3>' + esc(g.group) + '</h3>' : '') +
+        g.items.map(function (t) { return '□ ' + esc(t); }).join('<br>') + '</div>';
+    });
+    h += '</div>';
+  }
+  h += '<div class="memo">メモ（気づいたこと・できなかった理由など）</div>';
+  h += '<div class="foot">この内容はタブレットの「畑の現場入力」と同じファイル（id: ' + esc(inst.id) + '）から印刷しています。</div></div>';
+  $("#out").innerHTML = h;
+  document.title = inst.title;
+  $("#print").disabled = false;
+  $("#msg").textContent = "";
+}
+
+function load(file) {
+  var r = new FileReader();
+  r.onload = function () {
+    var inst = null;
+    try { inst = C.parseInstruction(JSON.parse(r.result)); } catch (_) {}
+    if (!inst) { $("#msg").textContent = "作業指示書のファイルとして読めませんでした"; return; }
+    render(inst);
+  };
+  r.readAsText(file);
+}
+
+$("#pick").addEventListener("click", function () { $("#file").click(); });
+$("#file").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) load(f); });
+$("#print").addEventListener("click", function () { window.print(); });
+var drop = $("#drop");
+["dragenter", "dragover"].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+["dragleave", "drop"].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+drop.addEventListener("drop", function (e) { var f = e.dataTransfer.files[0]; if (f) load(f); });
+</script>
+</body>
+</html>
