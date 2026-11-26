@@ -65,27 +65,16 @@ h2 .note{font-size:13px;color:var(--ink2);font-weight:400}
 .warn{color:var(--warn);font-weight:700}
 
 /* 畑の絵：畝を土の帯で描き、作物を絵文字で置く（北が上・西が左） */
-.farm{background:linear-gradient(180deg,#D9EFC8,#CFE8B9);border-radius:22px;padding:12px 12px 14px;margin-bottom:12px;box-shadow:inset 0 0 0 3px #BFDDA6}
-.fhead{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--leafd);font-weight:700;margin:0 4px 8px}
+/* 今の畑：畝ごとに作物名を文字で並べるだけ（北から順）。空きは土の色で一目でわかるように */
+.farm{background:var(--card);border-radius:20px;padding:12px;margin-bottom:12px;box-shadow:0 2px 10px rgba(40,70,20,.08)}
+.fhead{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--ink2);margin:0 4px 8px}
 .fhead b{font-size:16px;color:var(--ink)}
 .beds{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
-.bedwrap{text-align:center}
-.bedno{font-size:13px;font-weight:700;color:var(--leafd);margin-bottom:3px}
-.bed{position:relative;height:190px;border-radius:14px;background:repeating-linear-gradient(180deg,var(--soil) 0 8px,#BE8F60 8px 10px);box-shadow:inset 0 -4px 0 var(--soild);overflow:hidden}
-.bed.empty{background:repeating-linear-gradient(180deg,#D8BC98 0 8px,#CFB089 8px 10px);box-shadow:inset 0 -4px 0 #B8976F}
-.bed .free{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#7A5634;font-weight:700;font-size:13px}
-.bed .free span{font-size:24px;opacity:.7}
-.seg{position:absolute;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;border:2px solid rgba(255,255,255,.85);padding:2px}
-.seg .e{font-size:24px;line-height:1.1}
-.seg .n{font-size:11px;font-weight:700;line-height:1.2;color:var(--ink);word-break:break-all}
-.seg.tiny .n{display:none}
-.seg.tiny .e{font-size:16px}
-.compass{font-size:12px;color:var(--leafd);text-align:center;margin-top:6px}
-.bedwrap{cursor:pointer}
-.bedwrap.sel .bed{outline:3px solid var(--sun);outline-offset:2px}
-.bedinfo{background:#fff;border-radius:14px;margin-top:8px;padding:8px 12px;font-size:14px;display:none}
-.bedinfo.on{display:block}
-.bedinfo b{color:var(--leafd)}
+.bed{border:2px solid #CFE3C2;background:#F4FAEF;border-radius:12px;padding:6px 4px 8px;min-height:92px;text-align:center;font-size:14px;font-weight:700;line-height:1.45}
+.bed b{display:block;font-size:12px;color:var(--leafd);margin-bottom:2px;font-weight:700}
+.bed.empty{border:2px dashed #CDB18C;background:var(--soilbg);color:#8A6440}
+.bed.empty b{color:#8A6440}
+@media(max-width:720px){ .beds{grid-template-columns:repeat(3,1fr)} }   /* 狭い画面は3列×2段（上段が西寄りの畝6〜4） */
 
 /* 状態ランプ（バックアップ・タブレット） */
 .lamps{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
@@ -111,7 +100,6 @@ h2 .note{font-size:13px;color:var(--ink2);font-weight:400}
 .notice{background:#FDECEA;color:#B3261E;border-radius:14px;padding:10px 14px;margin:12px 0;display:none;font-weight:700}
 .foot{font-size:12px;color:var(--ink2);margin-top:18px;text-align:center}
 @media(max-width:560px){
-  .beds{gap:5px} .bed{height:170px} .seg .e{font-size:20px} .seg .n{font-size:10px}
   .hero h1{font-size:22px} .hero .sun{font-size:38px}
 }
 </style>
@@ -238,11 +226,6 @@ function cropIcon(name) {
   for (var i = 0; i < ICONS.length; i++) if (ICONS[i][0].test(name)) return ICONS[i][1];
   return "🌱";
 }
-var COLORS = ["#FFF1C2", "#DDF3D0", "#FFE0D6", "#E3EEFF", "#F1E3FF", "#D8F2EE", "#FFE8F0", "#F4F0D0"];
-function cropColor(name) {
-  var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return COLORS[h % COLORS.length];
-}
 
 /* ---------- 表示 ---------- */
 // やることのタイル。件数があれば目立つ色で、タップすると中身とボタンが出る
@@ -307,31 +290,7 @@ function renderTablet(fd) {
   counts.tablet = changed || old ? 1 : 0;
   renderHero();
 }
-// 1本の畝を土の帯で描く。作付けの範囲（北0〜南100%）の位置に作物の絵を置き、重なる作付けは横に並べる
-function bedHtml(plantings, id) {
-  var list = FC.activeList(plantings, id, today).slice().sort(function (a, b) { return FC.pFrom(a) - FC.pFrom(b); });
-  if (!list.length) return '<div class="bed empty"><div class="free"><span>🕳️</span>空き</div></div>';
-  var lanes = [], laneOf = [];   // 重なりを避けて列に分ける（作付けのデータには手を付けない）
-  list.forEach(function (p, k) {
-    for (var i = 0; i < lanes.length; i++) if (lanes[i] <= FC.pFrom(p)) { lanes[i] = FC.pTo(p); laneOf[k] = i; return; }
-    laneOf[k] = lanes.length; lanes.push(FC.pTo(p));
-  });
-  var w = 100 / lanes.length;
-  return '<div class="bed">' + list.map(function (p, k) {
-    var name = FC.shortCrop(p.cropName), h = FC.pTo(p) - FC.pFrom(p);
-    var tiny = h < 22 || lanes.length > 1;
-    return '<div class="seg' + (tiny ? " tiny" : "") + '" title="' + esc(p.cropName + "（" + FC.pFrom(p) + "〜" + FC.pTo(p) + "%）") + '" style="top:' + FC.pFrom(p) + "%;height:" + h +
-      "%;left:" + (laneOf[k] * w) + "%;width:" + w + "%;background:" + cropColor(name) + '"><span class="e">' + cropIcon(name) + '</span><span class="n">' + esc(name) + "</span></div>";
-  }).join("") + "</div>";
-}
-// 畝をタップしたときに出す一行（北から順に、作物と場所を m で）
-function bedInfo(plantings, id) {
-  var m = function (pc) { return Math.round(pc * 0.09 * 10) / 10; };   // 畝長 9m
-  var list = FC.activeList(plantings, id, today).slice().sort(function (a, b) { return FC.pFrom(a) - FC.pFrom(b); });
-  return FC.bedName(id) + "：" + (list.length ? list.map(function (p) {
-    return cropIcon(p.cropName) + " " + p.cropName + "（" + m(FC.pFrom(p)) + "〜" + m(FC.pTo(p)) + "m・" + (p.plantDate || "") + "植付）";
-  }).join("、") : "空いています");
-}
+// 今の畑：畝ごとに作物名を北から順に文字で並べる（同じ作物は1回だけ）
 function renderField(fd) {
   var plantings = (fd && fd.plantings) || [];
   var html = "", empty = [];
@@ -339,11 +298,11 @@ function renderField(fd) {
     html += '<div class="farm"><div class="fhead"><span>◀ 西</span><b>' + f[1] + '</b><span>東 ▶</span></div><div class="beds">';
     for (var r = 1; r <= 6; r++) {   // 西→東：畝6（R1）… 畝1（R6）
       var id = f[0] + "R" + r;
-      var b = bedHtml(plantings, id);
-      if (b.indexOf("bed empty") >= 0) empty.push(f[2] + "畝" + (7 - r));
-      html += '<div class="bedwrap" data-info="' + esc(bedInfo(plantings, id)) + '"><div class="bedno">畝' + (7 - r) + "</div>" + b + "</div>";
+      var crops = FC.cropsOn(plantings, id, today).map(FC.shortCrop).filter(function (x, i, a) { return a.indexOf(x) === i; });
+      if (!crops.length) empty.push(f[2] + "畝" + (7 - r));
+      html += '<div class="bed' + (crops.length ? "" : " empty") + '"><b>畝' + (7 - r) + "</b>" + (crops.length ? crops.map(esc).join("<br>") : "空き") + "</div>";
     }
-    html += '</div><div class="compass">上が北端・下が南端（畝をタップすると中身が出ます）</div><div class="bedinfo"></div></div>';
+    html += "</div></div>";
   });
   $("#field").innerHTML = html;
   $("#field-note").textContent = "（" + today + "）" + (empty.length ? "空き：" + empty.join("・") : "空きなし");
@@ -412,14 +371,6 @@ $("#login").addEventListener("click", function () {
   });
 });
 $("#make-tablet").addEventListener("click", makeTabletFile);
-// 畝をタップすると、その畑の下に中身を出す（もう一度で閉じる）
-$("#field").addEventListener("click", function (ev) {
-  var w = ev.target.closest(".bedwrap"); if (!w) return;
-  var farmEl = w.closest(".farm"), info = farmEl.querySelector(".bedinfo"), was = w.classList.contains("sel");
-  document.querySelectorAll(".bedwrap.sel").forEach(function (x) { x.classList.remove("sel"); });
-  document.querySelectorAll(".bedinfo.on").forEach(function (x) { x.classList.remove("on"); });
-  if (!was) { w.classList.add("sel"); info.textContent = w.getAttribute("data-info"); info.classList.add("on"); }
-});
 // 他のページで作業して戻ってきたら読み直す
 document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && uid) load(); });
 </script>
