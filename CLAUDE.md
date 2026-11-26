@@ -247,6 +247,14 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 - `node tools/farm-status.js [拠点] [基準日]`：前回の指示書の積み残し（複数の書き出しファイルを合算、todo は前の結果を消さない）・現場の記録・未記入の防除・作付けの鮮度と畝ごとの作物・前回の相談メモ
 - `node tools/check-instruction.js <指示書>`：畝ID・作業名・単位・IDの重なりを点検（誤りで終了コード1）
 
+### 定植・播種の取り込み（2026-11-27）
+- 現場入力で「定植」「播種」を選ぶと作物名・品種の欄が出る（候補：選んだ畝の今月の作付け計画→最近植えた作物。品種は過去の作付けから）。
+  記録に `crop:{cropName, variety, kind}`。作付けファイルの plans も読み込む（`parsePlans`）。作業指示書の項目にも `cropName`・`variety` を書ける
+- 本体の「作付け入力」タブ上部「現場の定植・播種を取り込む」→「日誌から探す」で、日誌の `via:"field"` かつ定植/播種の記録を候補にする
+  （`buildImportCandidates`：日誌1件×畝×範囲、`plantingFromCandidate`：科は findFamily、季節は3〜9月=春夏）。
+  登録した作付けに `sourceJournalKey`（日誌id|畝|from-to）を残して二重登録を防ぐ。「外す」は localStorage `farmImportIgnored`
+- 現場から作付け（farmData）へは直接書かない方針は変えない（画面で確かめて人が登録する）
+
 ### journal.html 側の取り決め（2026-11 監査対応）
 - 編集の更新（save）は、画面で扱わない項目（qty・unit・ranges・via など）を元の記録から引き継ぐ。外した畝の ranges は捨て、範囲つきの畝は元の crops を残す
 - 読み込み（importData）は、日誌側の `saved` のほうが新しい記録とその写真を上書きしない。別の月に同じIDがあれば古い方を消す（二重防止）

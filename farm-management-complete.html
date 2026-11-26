@@ -873,6 +873,90 @@
       render();
     }
 
+    // ========== 現場の定植・播種を日誌から取り込む ==========
+    // 畑の現場入力（タブレット）で「定植」「播種」として記録し、日誌に読み込んだもの（via:"field"）から、
+    // まだ作付けに登録していないものを候補にする。1件 = 日誌1件 × 畝 × 範囲。
+    // 登録済みかは planting.sourceJournalKey で判定（同じ候補を二重に登録しない）。
+    const IMPORT_IGNORE_KEY = 'farmImportIgnored';
+    function importIgnored() { try { return JSON.parse(localStorage.getItem(IMPORT_IGNORE_KEY) || '[]'); } catch(e) { return []; } }
+    function buildImportCandidates(journal, plantings, ignored) {
+      const done = new Set((plantings || []).map(p => p.sourceJournalKey).filter(Boolean));
+      const skip = new Set(ignored || []);
+      const out = [];
+      Object.values(journal || {}).forEach(month => Object.entries(month || {}).forEach(([id, e]) => {
+        if (!e || e.via !== 'field') return;
+        const tags = e.tags || [];
+        const kind = tags.includes('定植') ? '定植' : tags.includes('播種') ? '播種' : '';
+        if (!kind || !Array.isArray(e.rows)) return;
+        const crop = e.crop || {};
+        const pieces = [];
+        e.rows.forEach(bed => {
+          const rs = (e.ranges && e.ranges[bed]) || [[0, 100]];
+          rs.forEach(r => pieces.push({ bed, from: Number(r[0]), to: Number(r[1]) }));
+        });
+        // 数量：定植・播種の数量で単位が株なら株数へ。畝・範囲が複数で「合計」のときはメモに残す
+        const qtyForKind = e.qty != null && (!e.qtyFor || e.qtyFor === kind);
+        pieces.forEach(pc => {
+          const key = id + '|' + pc.bed + '|' + pc.from + '-' + pc.to;
+          if (done.has(key) || skip.has(key)) return;
+          let count = '', qtyNote = '';
+          if (qtyForKind) {
+            if (pieces.length === 1 || e.qtyPer === 'each') {
+              if (e.unit === '株') count = String(e.qty); else qtyNote = e.qty + (e.unit || '');
+            } else qtyNote = '合計' + e.qty + (e.unit || '') + '（' + pieces.length + 'か所）';
+          }
+          out.push({ key, journalId: id, date: e.date, kind, ridgeId: pc.bed, from: pc.from, to: pc.to,
+            cropName: crop.cropName || '', variety: crop.variety || '', count, qtyNote, title: e.title || '' });
+        });
+      }));
+      return out.sort((a, b) => (a.date + a.ridgeId).localeCompare(b.date + b.ridgeId));
+    }
+    function plantingFromCandidate(c, id) {
+      const m = parseInt((c.date || '').substring(5, 7));
+      return {
+        id: id || ('p' + Date.now()),
+        ridgeId: c.ridgeId, cropName: c.cropName.trim(), cropFamily: findFamily(c.cropName.trim()),
+        variety: (c.variety || '').trim(), count: c.count || '',
+        from: c.from, to: c.to, plantDate: c.date, harvestDate: '',
+        year: parseInt((c.date || '').substring(0, 4)), season: (m >= 3 && m <= 9) ? '春夏' : '秋冬',
+        status: 'active',
+        notes: '現場入力から登録（' + c.kind + '・日誌 ' + c.date + '）' + (c.qtyNote ? ' ' + c.qtyNote : ''),
+        sourceJournalKey: c.key
+      };
+    }
+    async function loadImportCandidates() {
+      if (!firebaseDb || !currentUser) { appState.importMsg = 'ログインすると日誌を読めます'; render(); return; }
+      if (!cloudLoaded) { appState.importMsg = 'クラウドのデータを読み込み中です。少し待ってからもう一度押してください'; render(); return; }
+      appState.importMsg = '日誌を読んでいます…'; render();
+      try {
+        const snap = await firebaseDb.ref('users/' + currentUser.uid + '/journal').once('value');
+        appState.importRows = buildImportCandidates(snap.val(), appState.plantings, importIgnored());
+        appState.importMsg = appState.importRows.length ? '' : '取り込む定植・播種はありません';
+      } catch(e) { appState.importMsg = '日誌を読めませんでした：' + e.message; }
+      render();
+    }
+    function importRow(i) {
+      const c = appState.importRows[i];
+      if (!c.cropName.trim()) { alert('作物名を入れてください'); return; }
+      const p = plantingFromCandidate(c, 'p' + Date.now() + '_' + i);
+      if (p.cropFamily === 'その他' && !confirm('「' + p.cropName + '」の科が「その他」です（連作の点検の対象外）。このまま登録しますか？')) return;
+      appState.plantings.push(p);
+      appState.importRows.splice(i, 1);
+      const rg = RIDGES.find(r => r.id === p.ridgeId);
+      appState.importMsg = '登録しました：' + (rg.field === 1 ? '圃場1' : '圃場2') + ' 畝' + rg.no + ' ' + p.cropName + '（' + p.from + '〜' + p.to + '%）';
+      autoSave();
+      render();
+    }
+    function ignoreRow(i) {
+      const c = appState.importRows[i];
+      if (!confirm('この候補を取り込まずに一覧から外します（この端末では次から出ません）。よろしいですか。')) return;
+      const list = importIgnored(); list.push(c.key);
+      try { localStorage.setItem(IMPORT_IGNORE_KEY, JSON.stringify(list)); } catch(e) {}
+      appState.importRows.splice(i, 1);
+      render();
+    }
+    function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
     function deleteData(id) {
       if (confirm("この記録を削除しますか？")) {
         appState.plantings = appState.plantings.filter(p => p.id !== id);
@@ -1203,7 +1287,33 @@
 
       // 作付け入力タブ
       if (appState.tab === 'input') {
+        // 現場の定植・播種を日誌から取り込む
+        const rowsHtml = (appState.importRows || []).map((c, i) => {
+          const r = RIDGES.find(x => x.id === c.ridgeId);
+          const fieldName = r ? (r.field === 1 ? '圃場1（北側）' : '圃場2（南側）') : c.ridgeId;
+          // 携帯でも読めるよう、1件ずつのカードにする
+          return '<div class="border rounded-lg p-3 mt-2" style="border-color:#d1d5db">' +
+            '<div class="font-bold">' + escHtml(c.date) + '　' + escHtml(c.kind) + '　' + escHtml(fieldName) + ' 畝' + (r ? r.no : '?') +
+              '　<span class="text-gray-600">' + c.from + '〜' + c.to + '%（約' + (Math.round(c.from * 0.9) / 10) + '〜' + (Math.round(c.to * 0.9) / 10) + 'm）</span></div>' +
+            (c.qtyNote ? '<div class="text-xs text-gray-500 mt-1">数量：' + escHtml(c.qtyNote) + '</div>' : '') +
+            '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">' +
+              '<label class="text-xs text-gray-500">作物名 *<input class="input" value="' + escHtml(c.cropName) + '" placeholder="例：トウモロコシ" onchange="appState.importRows[' + i + '].cropName=this.value"/></label>' +
+              '<label class="text-xs text-gray-500">品種<input class="input" value="' + escHtml(c.variety) + '" placeholder="例：ゴールドラッシュ" onchange="appState.importRows[' + i + '].variety=this.value"/></label>' +
+              '<label class="text-xs text-gray-500">株数<input class="input" value="' + escHtml(c.count) + '" placeholder="例：15" onchange="appState.importRows[' + i + '].count=this.value"/></label>' +
+            '</div>' +
+            '<div class="flex gap-2 mt-2"><button class="btn btn-green" onclick="importRow(' + i + ')">登録</button>' +
+              '<button class="btn btn-gray" onclick="ignoreRow(' + i + ')">外す</button></div></div>';
+        }).join('');
         html += `
+          <div class="bg-white rounded-lg shadow p-4 mb-4">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <h3 class="font-bold">📥 現場の定植・播種を取り込む</h3>
+              <button class="btn btn-blue" onclick="loadImportCandidates()">日誌から探す</button>
+            </div>
+            <p class="text-xs text-gray-500 mt-1">畑の現場入力で「定植」「播種」として記録し、日誌に読み込んだもののうち、まだ作付けに登録していないものを出します。作物名・品種・株数を確かめて「登録」を押してください。</p>
+            ${appState.importMsg ? '<p class="text-sm mt-2 font-semibold text-green-700">' + escHtml(appState.importMsg) + '</p>' : ''}
+            ${rowsHtml}
+          </div>
           <div>
             <button onclick="appState.showForm=true;appState.editId=null;appState.form={ridgeId:'F1R1',cropName:'',cropFamily:'その他',variety:'',count:'',from:0,to:100,plantDate:todayStr(),harvestDate:'',year:_thisYear,season:'春夏',status:'active',notes:''};render()" class="mb-3 bg-green-600 text-white px-4 py-2 rounded-lg font-bold hover:bg-green-700">＋ 新しい作付けを追加</button>
 
