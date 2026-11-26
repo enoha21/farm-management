@@ -36,6 +36,11 @@ GitHub Pages で公開中: https://enoha21.github.io/farm-management/farm-manage
       2. cloudLoaded が true の場合のみ users/{uid}/farmData を set()
 ```
 
+**他の端末との食い違い防止**（2026-11-27 追加・削除しないこと）:
+- 読み込み時に farmData の `lastUpdated` を `cloudStamp` に覚え、`autoSave()` は保存直前にクラウドの lastUpdated と比べる。
+  違えば書かずに `handleSaveConflict()`（知らせる・画面の内容を localStorage `farmAppData_conflict_時刻` に控える・読み直す）
+- 保存は `_saveChain` で1つずつ順番に行う（自分の続けての保存を取り違えない）。画面に戻ったとき（visibilitychange）も確かめて読み直す
+
 **重要な保護機構**（削除・変更しないこと）:
 - `cloudLoaded` フラグ: クラウド読込完了前の保存はローカルのみ。
   新端末（ローカル空）でログイン直後に操作しても空データでクラウドを上書きしない。
@@ -178,6 +183,9 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
    前作が畝を使い終えた日から次の植付（計画は開始月の1日）まで **minYears×12か月** 未満なら警告（12か月未満は緊急）。
    - 使い終えた日 `rotationEndDate`：収穫済＝収穫日／失敗＝今日までの収穫日、無ければ植付日／栽培中＝収穫予定日、無ければ今日
    - 失敗から2か月以内のまき直しは数えない。並んで育てていたもの（前作の終わりが次の植付より後）は数えない
+   - 前作が「栽培中」のままでも、次の植付より前に同じ場所へ植えたものは前作として扱う（使い終えた日＝過ぎた収穫予定日、
+     無ければ次の植付日）。植付日の差が2か月未満は数えない（2026-11-27 再監査の重大2）
+   - 新規登録（saveData）と取り込み（importRow）では、同じ場所に残る栽培中を `askEndOverlaps` で「収穫済にしますか」と聞く
    - year フィールド（植付日の年）は履歴の年別表示用で、連作の計算には使わない
    - 科「その他」は連作の点検から外れる。`findFamily` は完全一致のあと、品種のかっこ書き・株数を外した名前でも探す。
      読込時（loadFromLocal / loadDataFromFirebase / importJSON）に `normalizeFamilies()` で「その他」の記録を今の作物一覧で付け直す
@@ -254,6 +262,10 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   （`buildImportCandidates`：日誌1件×畝×範囲、`plantingFromCandidate`：科は findFamily、季節は3〜9月=春夏）。
   登録した作付けに `sourceJournalKey`（日誌id|畝|from-to）を残して二重登録を防ぐ。「外す」は localStorage `farmImportIgnored`
 - 現場から作付け（farmData）へは直接書かない方針は変えない（画面で確かめて人が登録する）
+- 取り込みのカードで範囲（％）も直せる（0〜100・始まり<終わりを確認）
+- 作業指示書の項目に `ranges:{畝ID:[[from,to]]}` を書ける。定植・播種の項目は現場で「終わった（確かめて記録）」→
+  記録画面に範囲と作物名が入った状態で開き、確かめて保存（`needsConfirm`）。tools/check-instruction.js は範囲の誤りを止め、
+  定植・播種の作物名・範囲がなければ注意を出す
 
 ### journal.html 側の取り決め（2026-11 監査対応）
 - 編集の更新（save）は、画面で扱わない項目（qty・unit・ranges・via など）を元の記録から引き継ぐ。外した畝の ranges は捨て、範囲つきの畝は元の crops を残す

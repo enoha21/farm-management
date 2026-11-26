@@ -79,6 +79,8 @@
         saving:  ['⬆️ 保存中...', '#2563eb'],
         synced:  ['☁️ クラウド同期済', '#86efac'],
         offline: ['📴 オフライン（ローカル保存）', '#fbbf24'],
+        conflict: ['⚠️ 他の端末で変更あり（読み直し中）', '#f87171'],
+        reloaded: ['🔄 他の端末の変更を読み込みました', '#86efac'],
       };
       const [text, color] = map[syncStatus] || map.offline;
       el.textContent = text;
@@ -239,6 +241,24 @@
       });
     }
 
+    // ===== 他の端末との食い違い防止 =====
+    // farmData は保存のたびに全体を set するため、開きっぱなしの古い画面で保存すると、
+    // 別の端末（携帯など）でした変更を黙って消してしまう。そこで：
+    //  - 読み込んだときのクラウドの lastUpdated を cloudStamp に覚えておく
+    //  - 保存の直前にクラウドの lastUpdated を読み、cloudStamp と違えば書かずに読み直す
+    //  - 画面に戻ったとき（visibilitychange）にも確かめ、変わっていれば読み直す
+    //  - 保存は1つずつ順番に行う（自分の続けての保存を「他の端末の変更」と取り違えないため）
+    let cloudStamp = null;
+    let _saveChain = Promise.resolve();
+
+    function handleSaveConflict() {
+      // この画面の変更は端末内に退避してから、最新を読み直す
+      try { localStorage.setItem('farmAppData_conflict_' + Date.now(), JSON.stringify({ plantings: appState.plantings, plans: appState.plans, savedAt: new Date().toISOString() })); } catch(e) {}
+      alert('他の端末（携帯など）で作付けが変更されていました。\n\nこの画面での直前の変更は、クラウドに保存していません（端末内に控えを残しました）。\nOK を押すと最新のデータを読み直します。読み直したあと、同じ操作をもう一度してください。');
+      cloudLoaded = false;
+      loadDataFromFirebase();
+    }
+
     function autoSave() {
       const data = { plantings: appState.plantings, plans: appState.plans };
       // ローカルバックアップ
@@ -250,11 +270,33 @@
       ensureDailyBackup(data);
       syncStatus = 'saving';
       updateSyncIndicator();
-      const uid = currentUser.uid;
-      firebaseDb.ref('users/' + uid + '/farmData').set({ ...data, lastUpdated: new Date().toISOString() })
-        .then(() => { syncStatus = 'synced'; updateSyncIndicator(); })
-        .catch(() => { syncStatus = 'offline'; updateSyncIndicator(); });
+      const ref = firebaseDb.ref('users/' + currentUser.uid + '/farmData');
+      _saveChain = _saveChain.then(() => {
+        if (!cloudLoaded) return;   // 食い違いで読み直し中なら書かない
+        return ref.child('lastUpdated').once('value').then(snap => {
+          const remote = snap.val() || null;
+          if (remote !== cloudStamp) { syncStatus = 'conflict'; updateSyncIndicator(); handleSaveConflict(); return; }
+          const stamp = new Date().toISOString();
+          // 保存する時点の最新の画面の内容を書く
+          return ref.set({ plantings: appState.plantings, plans: appState.plans, lastUpdated: stamp }).then(() => {
+            cloudStamp = stamp;
+            syncStatus = 'synced'; updateSyncIndicator();
+          });
+        });
+      }).catch(() => { syncStatus = 'offline'; updateSyncIndicator(); });
     }
+
+    // 画面に戻ったとき、他の端末で変更されていれば読み直す
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState !== 'visible' || !firebaseDb || !currentUser || !cloudLoaded) return;
+      _saveChain = _saveChain.then(() =>
+        firebaseDb.ref('users/' + currentUser.uid + '/farmData/lastUpdated').once('value').then(snap => {
+          if ((snap.val() || null) !== cloudStamp) {
+            loadDataFromFirebase().then(() => { syncStatus = 'reloaded'; updateSyncIndicator(); });
+          }
+        })
+      ).catch(() => {});
+    });
 
     function loadFromLocal() {
       try {
@@ -279,6 +321,7 @@
         const uid = currentUser.uid;
         const snapshot = await firebaseDb.ref('users/' + uid + '/farmData').once('value');
         const data = snapshot.val();
+        cloudStamp = (data && data.lastUpdated) || null;   // 保存の直前にこれと比べる
         if (data) {
           appState.plantings = data.plantings || [];
           appState.plans = data.plans || [];
@@ -384,20 +427,35 @@
         const start = active.plantDate || todayStr();
 
         // 今の作付けより前に畝を使い終えた同じ科で、目安の月数がたっていないもの（並んで育てていたものは除く）
+        // 前作が畝を使い終えた日。前作が「栽培中」のままでも、今の作付けより前に同じ場所に植えたものは前作として扱い、
+        // 使い終えた日は「過ぎた収穫予定日」、無ければ今の作付けの植付日とみなす（状態の付け忘れで警告が漏れないように）
+        const prevEnd = (p) => {
+          if (p.status === 'active' || p.status === 'planned' || !p.status) {
+            return (p.harvestDate && p.harvestDate <= start) ? p.harvestDate : start;
+          }
+          return rotationEndDate(p);
+        };
         const pastSame = appState.plantings.filter(p => {
           if (p.id === active.id || p.ridgeId !== active.ridgeId || p.cropFamily !== fam) return false;
           if (!rangesNear(p, active)) return false;   // 同じ畝でも離れた場所なら連作ではない
-          if (!(p.status === 'completed' || p.status === 'failed')) return false;
+          const stillActive = p.status === 'active' || p.status === 'planned' || !p.status;
+          if (stillActive) {
+            // 今の作付けより前に植えたものだけ。同じ日以降に植えたもの（並べて育てる・後から植える）は前作ではない
+            if (!p.plantDate || !(p.plantDate < start)) return false;
+            // 植付日の差が2か月未満は、まき直し・時期をずらしたまき方として数えない
+            if (monthsBetween(p.plantDate, start) < 2) return false;
+          } else if (!(p.status === 'completed' || p.status === 'failed')) return false;
           // 失敗してから2か月以内のまき直し・植え直しは、連作ではなく同じ作のやり直しとして数えない
           if (p.status === 'failed' && p.plantDate && monthsBetween(p.plantDate, start) < 2) return false;
-          const end = rotationEndDate(p);
+          const end = prevEnd(p);
           if (!end || end > start) return false;
           return monthsBetween(end, start) < minYears * 12;
         });
 
         if (pastSame.length > 0) {
-          const last = pastSame.slice().sort((a, b) => rotationEndDate(b).localeCompare(rotationEndDate(a)))[0];
-          const end = rotationEndDate(last);
+          const last = pastSame.slice().sort((a, b) => prevEnd(b).localeCompare(prevEnd(a)))[0];
+          const end = prevEnd(last);
+          const lastActive = last.status === 'active' || last.status === 'planned' || !last.status;
           const months = monthsBetween(end, start);
           const lastYear = parseInt(end.slice(0, 4));
           const gap = Math.floor(months / 12);
@@ -416,7 +474,9 @@
             severity: months < 12 ? 'critical' : 'warning',
             fieldName: field.name,
             ridgeNo: ridge.no,
-            message: `${field.name} 畝${ridge.no}: ${active.cropName}（${fam}・${rangeText(active)}）は、同じ場所の${last.cropName}（${rangeText(last)}）が${fmtYM(end)}に${rotationEndLabel(last)}してから${fmtMonths(months)}で植えています。${fam}は${minYears}年あけるのが目安です（${addYearsYM(end, minYears)}以降）`
+            message: lastActive
+              ? `${field.name} 畝${ridge.no}: ${active.cropName}（${fam}・${rangeText(active)}）は、同じ場所にまだ「栽培中」の${last.cropName}（${rangeText(last)}・${last.plantDate}植付）があり、その跡に植えています。${fam}は${minYears}年あけるのが目安です（${addYearsYM(end, minYears)}以降）。${last.cropName}が終わっていれば作付け履歴で「収穫済」にしてください`
+              : `${field.name} 畝${ridge.no}: ${active.cropName}（${fam}・${rangeText(active)}）は、同じ場所の${last.cropName}（${rangeText(last)}）が${fmtYM(end)}に${rotationEndLabel(last)}してから${fmtMonths(months)}で植えています。${fam}は${minYears}年あけるのが目安です（${addYearsYM(end, minYears)}以降）`
           });
         }
       });
@@ -863,6 +923,8 @@
           p.id === appState.editId ? {...appState.form, id:appState.editId} : p
         );
       } else {
+        // 新しく植える場所に「栽培中」が残っていれば、終わりにするか聞く
+        askEndOverlaps(f.ridgeId, f.from, f.to, f.plantDate, null);
         appState.plantings.push({...appState.form, id:"p"+Date.now()});
       }
       appState.showForm = false;
@@ -871,6 +933,27 @@
       appState.form = {ridgeId:'F1R1',cropName:'',cropFamily:'その他',variety:'',count:'',from:0,to:100,plantDate:_t,harvestDate:'',year:new Date().getFullYear(),season:'春夏',status:'active',notes:''};
       autoSave();
       render();
+    }
+
+    // ========== 同じ場所に残っている「栽培中」を終わりにする ==========
+    // 新しく植える場所（畝・区間）と重なっていて、それより前に植えた「栽培中」の作付けを返す
+    function activeOverlaps(ridgeId, from, to, date, excludeId) {
+      return appState.plantings.filter(p =>
+        p.id !== excludeId && p.ridgeId === ridgeId &&
+        (p.status === 'active' || p.status === 'planned' || !p.status) &&
+        p.plantDate && date && p.plantDate < date &&
+        (p.from == null ? 0 : +p.from) < to && from < (p.to == null ? 100 : +p.to));
+    }
+    // 重なる栽培中があれば「収穫済にしますか」と聞く。OK なら収穫済・収穫日＝新しい植付日（すでに過ぎた収穫日があればそのまま）
+    function askEndOverlaps(ridgeId, from, to, date, excludeId) {
+      const list = activeOverlaps(ridgeId, from, to, date, excludeId);
+      if (!list.length) return;
+      const names = list.map(p => '・' + p.cropName + '（' + (p.from ?? 0) + '〜' + (p.to ?? 100) + '%・' + p.plantDate + '植付）').join('\n');
+      if (!confirm('同じ場所に「栽培中」の作物があります：\n' + names + '\n\nこれらを「収穫済」（収穫日 ' + date + '）にしますか？\n（キャンセルなら、そのまま残します）')) return;
+      const ids = new Set(list.map(p => p.id));
+      appState.plantings = appState.plantings.map(p => ids.has(p.id)
+        ? { ...p, status: 'completed', harvestDate: (p.harvestDate && p.harvestDate <= date) ? p.harvestDate : date }
+        : p);
     }
 
     // ========== 現場の定植・播種を日誌から取り込む ==========
@@ -938,8 +1021,12 @@
     function importRow(i) {
       const c = appState.importRows[i];
       if (!c.cropName.trim()) { alert('作物名を入れてください'); return; }
+      const f = Number(c.from), t = Number(c.to);
+      if (!(f >= 0 && t <= 100 && f < t)) { alert('範囲は 0〜100% で「始まり < 終わり」にしてください（いま ' + c.from + '〜' + c.to + '%）'); return; }
+      c.from = f; c.to = t;
       const p = plantingFromCandidate(c, 'p' + Date.now() + '_' + i);
       if (p.cropFamily === 'その他' && !confirm('「' + p.cropName + '」の科が「その他」です（連作の点検の対象外）。このまま登録しますか？')) return;
+      askEndOverlaps(p.ridgeId, p.from, p.to, p.plantDate, null);
       appState.plantings.push(p);
       appState.importRows.splice(i, 1);
       const rg = RIDGES.find(r => r.id === p.ridgeId);
@@ -1300,6 +1387,12 @@
               '<label class="text-xs text-gray-500">作物名 *<input class="input" value="' + escHtml(c.cropName) + '" placeholder="例：トウモロコシ" onchange="appState.importRows[' + i + '].cropName=this.value"/></label>' +
               '<label class="text-xs text-gray-500">品種<input class="input" value="' + escHtml(c.variety) + '" placeholder="例：ゴールドラッシュ" onchange="appState.importRows[' + i + '].variety=this.value"/></label>' +
               '<label class="text-xs text-gray-500">株数<input class="input" value="' + escHtml(c.count) + '" placeholder="例：15" onchange="appState.importRows[' + i + '].count=this.value"/></label>' +
+            '</div>' +
+            // 範囲（％、北端0・南端100。畝長9m で 1m ≒ 11%）を直せるようにする
+            '<div class="flex items-center gap-2 mt-2 text-xs text-gray-500">範囲（北0〜南100%）' +
+              '<input class="input" style="width:5em" type="number" min="0" max="100" value="' + c.from + '" onchange="appState.importRows[' + i + '].from=Number(this.value)"/>〜' +
+              '<input class="input" style="width:5em" type="number" min="0" max="100" value="' + c.to + '" onchange="appState.importRows[' + i + '].to=Number(this.value)"/>%' +
+              (c.from === 0 && c.to === 100 ? '<span style="color:#b45309;font-weight:bold">畝全体になっています。一部なら直してください</span>' : '') +
             '</div>' +
             '<div class="flex gap-2 mt-2"><button class="btn btn-green" onclick="importRow(' + i + ')">登録</button>' +
               '<button class="btn btn-gray" onclick="ignoreRow(' + i + ')">外す</button></div></div>';

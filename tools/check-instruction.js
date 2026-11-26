@@ -32,6 +32,21 @@ const ids = {};
     if ((it.tags || []).length > 1 && (it.tags || []).indexOf(it.qtyFor) < 0) warns.push(`${where}：作業が複数なのに qtyFor がありません（最初の作業の数量として扱います）`);
   }
   if (!(it.beds || []).length || !(it.tags || []).length) warns.push(`${where}：畝か作業が空 →「終わった」で入力画面に回ります`);
+  // 畝内の範囲 ranges：{ 畝ID: [[from,to],…] }（％、0〜100、from<to、beds にある畝だけ）
+  if (it.ranges != null) {
+    if (typeof it.ranges !== "object" || Array.isArray(it.ranges)) errs.push(`${where}：ranges は { "畝ID": [[始まり,終わり]] } の形で書く`);
+    else Object.keys(it.ranges).forEach(b => {
+      if ((it.beds || []).indexOf(b) < 0) errs.push(`${where}：ranges の畝「${b}」が beds にありません`);
+      (Array.isArray(it.ranges[b]) ? it.ranges[b] : [null]).forEach(r => {
+        if (!Array.isArray(r) || !(Number(r[0]) >= 0 && Number(r[1]) <= 100 && Number(r[0]) < Number(r[1])))
+          errs.push(`${where}：範囲 ${JSON.stringify(r)} は 0〜100 で「始まり < 終わり」にする`);
+      });
+    });
+  }
+  const kindItem = (it.tags || []).includes("定植") || (it.tags || []).includes("播種");
+  if (kindItem && !it.cropName) warns.push(`${where}：定植・播種なのに cropName（作物名）がない → 現場で入力が必要`);
+  if (kindItem && (it.beds || []).length && !(it.ranges && Object.keys(it.ranges).length))
+    warns.push(`${where}：定植・播種なのに ranges（畝内の範囲）がない → 畝全体として出る（現場で確かめて直す）`);
   if ((it.tags || []).includes("防除")) warns.push(`${where}：防除。希釈倍率などは農薬登録情報で確かめた値だけを書くこと`);
 }));
 
