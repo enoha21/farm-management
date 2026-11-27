@@ -170,6 +170,12 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 .vbtn.on{background:var(--leaf);color:#fff;border-color:var(--leaf);font-weight:500}
 .listhead input[type=month]{width:auto;padding:6px 9px;border:1px solid var(--rule);
   background:#fff;font-family:var(--mono);font-size:15px;color:var(--ink)}
+.monthsw{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mstep{padding:6px 12px;border:1px solid var(--rule);background:#fff;cursor:pointer;font-family:var(--jp);font-size:14px;color:var(--ink2);border-radius:4px}
+.mstep:hover{background:var(--band)}
+.more-wrap{text-align:center;margin:6px 0 20px}
+.more{padding:12px 22px;border:1px solid var(--leaf);background:#fff;color:var(--leaf);cursor:pointer;font-family:var(--jp);font-size:15px;font-weight:500;border-radius:4px}
+.more:hover{background:var(--band)}
 .count{margin-left:auto;font-family:var(--mono);font-size:13.5px;color:var(--ink2);letter-spacing:.08em}
 
 .entry{background:#fff;border:1px solid var(--rule);border-left:3px solid var(--sprout);
@@ -321,7 +327,11 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
     <button class="vbtn" id="v-month">月別</button>
     <button class="vbtn" id="v-cal">カレンダー</button>
   </div>
-  <input type="month" id="month" style="display:none">
+  <span class="monthsw" id="monthsw" style="display:none">
+    <button class="mstep" id="m-prev" aria-label="前の月">‹ 前の月</button>
+    <input type="month" id="month">
+    <button class="mstep" id="m-next" aria-label="次の月">次の月 ›</button>
+  </span>
   <span class="count" id="count"></span>
 </div>
 <div class="notice" id="todo" style="display:none;margin-top:14px"></div>
@@ -417,7 +427,7 @@ const $$ = s => Array.from(document.querySelectorAll(s));
 const pad = n => String(n).padStart(2,"0");
 const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-const state = { beds:new Set(), tags:new Set(), shots:[], crops:{}, uid:null, editing:null, view:"recent", all:null, calSel:null };
+const state = { beds:new Set(), tags:new Set(), shots:[], crops:{}, uid:null, editing:null, view:"recent", all:null, calSel:null, recentN:15, recentItems:null };
 let auth, db;
 
 /* ---------- Firebase 起動 ---------- */
@@ -852,11 +862,29 @@ async function loadRecent(){
   items.sort((a,b)=> (b.date + b.id).localeCompare(a.date + a.id));
   showSprayTodo(items);
 
-  const shown = items.slice(0, RECENT_N);
-  cnt.textContent = items.length > RECENT_N
-    ? `最新 ${shown.length} 件 / 全 ${items.length} 件`
-    : `${items.length} 件`;
-  renderEntries(shown, "まだ記録がありません");
+  state.recentItems = items;
+  renderEntries(items.slice(0, state.recentN), "まだ記録がありません");
+  showMoreButton();
+}
+
+// 「最新15件」の下の「もっと見る」。押すたびに次の15件を下に足す（読み込み直しはしない）
+function showMoreButton(){
+  const items = state.recentItems || [], n = Math.min(state.recentN, items.length);
+  const old = $("#more-wrap"); if(old) old.remove();
+  $("#count").textContent = items.length > n ? `最新 ${n} 件 / 全 ${items.length} 件` : `${items.length} 件`;
+  if(items.length <= n) return;
+  const wrap = document.createElement("div");
+  wrap.id = "more-wrap"; wrap.className = "more-wrap";
+  const rest = items.length - n;
+  wrap.innerHTML = `<button class="more" id="more">もっと見る（次の ${Math.min(RECENT_N, rest)} 件・残り ${rest} 件）</button>`;
+  $("#list").appendChild(wrap);
+  $("#more").addEventListener("click", ()=>{
+    const from = state.recentN;
+    state.recentN += RECENT_N;
+    wrap.remove();
+    renderEntries(items.slice(from, state.recentN), "", true);
+    showMoreButton();
+  });
 }
 
 async function loadMonth(ym){
@@ -969,10 +997,13 @@ function renderList(){
   else loadRecent();
 }
 
-function renderEntries(items, emptyMsg){
+// append=true なら今の一覧の下に足す（「もっと見る」用。上の記録は描き直さないので位置がずれない）
+function renderEntries(items, emptyMsg, append){
   const list = $("#list");
-  if(!items.length){ list.innerHTML = `<div class="empty">${emptyMsg}</div>`; return; }
-  list.innerHTML = "";
+  if(!append){
+    if(!items.length){ list.innerHTML = `<div class="empty">${emptyMsg}</div>`; return; }
+    list.innerHTML = "";
+  }
 
   for(const it of items){
     const el = document.createElement("div");
@@ -1251,13 +1282,28 @@ const now = new Date();
 $("#month").value = `${now.getFullYear()}-${pad(now.getMonth()+1)}`;
 $("#month").addEventListener("change", ()=>{ state.calSel = null; renderList(); });
 
+// 月別の「‹ 前の月」「次の月 ›」
+function stepMonth(d){
+  const [y, m] = ($("#month").value || "").split("-").map(Number);
+  if(!y || !m) return;
+  const t = new Date(y, m - 1 + d, 1);
+  $("#month").value = `${t.getFullYear()}-${pad(t.getMonth()+1)}`;
+  state.calSel = null;
+  renderList();
+}
+$("#m-prev").addEventListener("click", ()=> stepMonth(-1));
+$("#m-next").addEventListener("click", ()=> stepMonth(1));
+
 function switchView(view){
   state.view = view;
   state.calSel = null;
+  state.recentN = RECENT_N;   // 「最新15件」に戻したら15件から
   $("#v-recent").classList.toggle("on", view === "recent");
   $("#v-month").classList.toggle("on", view === "month");
   $("#v-cal").classList.toggle("on", view === "cal");
-  $("#month").style.display = (view === "recent") ? "none" : "";
+  // 月別は前月・次月ボタンつき。カレンダーは自分の ‹ › があるので月の欄だけ
+  $("#monthsw").style.display = (view === "recent") ? "none" : "";
+  $("#m-prev").style.display = $("#m-next").style.display = (view === "month") ? "" : "none";
   $("#calendar").style.display = (view === "cal") ? "" : "none";
   renderList();
 }
