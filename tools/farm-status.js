@@ -110,25 +110,7 @@ else {
     p(`  ${f.short}　${row.join("　")}`);
   });
 
-  // 収穫予定日を過ぎて「栽培中」のまま → 本体で状態を更新してもらう
-  const bedName = id => (id[1] === "1" ? "北畝" : "南畝") + (7 - Number(id[3]));
-  const overdue = plantings.filter(x => C.isOverdue(x, today));
-  // 収穫予定日が空のまま「栽培中」で、植えてから6か月以上（共通の決まり farm-common.js の isLongNoHarvest）
-  const FC = require(path.join(base, "farm-common.js"));
-  const noHarvest = plantings.filter(x => FC.isLongNoHarvest(x, today, 6));
-  if (noHarvest.length) {
-    h("収穫予定日が空のまま「栽培中」の作付け（植えて6か月以上）");
-    noHarvest.forEach(x => p(`  - ${bedName(x.ridgeId)} ${x.cropName}（${x.from}-${x.to}%・${x.plantDate}植付）：続いているなら収穫予定日を入れる／終わったなら収穫済に`));
-  }
-  if (overdue.length) {
-    h("状態の更新が必要な作付け（収穫予定日を過ぎて「栽培中」のまま）");
-    overdue.forEach(x => {
-      const shown = C.activeList(plantings, x.ridgeId, today).indexOf(x) >= 0;
-      p(`  - ${bedName(x.ridgeId)} ${x.cropName}（${x.from}-${x.to}%・予定 ${x.harvestDate}）：` +
-        (shown ? "まだ植わっている扱い。続いているなら収穫予定日を延ばす／終わったなら収穫済に"
-               : "同じ場所に後から別の作物 → 終わった扱い。本体で収穫済（または失敗）に"));
-    });
-  }
+  // 「状態の更新」（収穫予定日を過ぎた栽培中など）は出さない。収穫予定日は予定で、植わっているかは状態で決まる（2026-11-27 ユーザー判断）
 }
 
 // ---- 相談メモ ----

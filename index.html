@@ -35,7 +35,12 @@ button,.btn{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10p
 .hero .sun{position:absolute;right:18px;top:12px;font-size:46px;line-height:1}
 .hero .date{font-size:15px;color:var(--ink2);font-weight:700}
 .hero h1{margin:2px 0 0;font-size:26px;letter-spacing:.04em}
-.hero .msg{margin-top:10px;display:inline-flex;align-items:center;gap:10px;background:#fff;border-radius:999px;padding:8px 18px 8px 10px;font-weight:700;box-shadow:0 2px 8px rgba(0,60,0,.08)}
+.hero .msg{margin-top:10px;display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;background:#fff;border-radius:18px;padding:10px 14px;font-weight:700;box-shadow:0 2px 8px rgba(0,60,0,.08)}
+.hero .msg.done{border-radius:999px;padding:8px 18px 8px 10px}
+.hero .lead{font-size:14px;color:var(--ink2);margin-right:2px}
+.chip{font:inherit;font-size:14px;font-weight:700;cursor:pointer;border:2px solid var(--sun);background:var(--sunbg);color:var(--ink);border-radius:999px;padding:5px 12px}
+.chip b{color:var(--warn)}
+.chip:active{transform:scale(.97)}
 .hero .msg .big{background:var(--sun);color:#fff;border-radius:999px;min-width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;padding:0 10px}
 .hero .msg.done .big{background:var(--leaf)}
 .who{position:absolute;right:16px;bottom:10px}
@@ -178,7 +183,7 @@ var auth, db, uid = null, farm = null;
 var today = FC.todayStr();
 var daysAgo = function (iso) { return iso ? Math.floor((new Date(today) - new Date(String(iso).slice(0, 10))) / 86400000) : null; };
 var agoText = function (iso) { var d = daysAgo(iso); return d == null ? "なし" : String(iso).slice(0, 10) + "（" + (d <= 0 ? "今日" : d + "日前") + "）"; };
-var counts = { todo: 0, tablet: 0, ready: 0 };   // 空の挨拶に出す「やること」の件数
+var counts = { todo: [], tablet: 0, ready: 0 };   // 空の挨拶に出す「やること」（名前と件数）
 
 (function () {
   var d = new Date(), m = d.getMonth() + 1, h = d.getHours();
@@ -188,20 +193,8 @@ var counts = { todo: 0, tablet: 0, ready: 0 };   // 空の挨拶に出す「や�
 })();
 
 /* ---------- 集計（読むだけ・画面に依存しない） ---------- */
-// 状態の更新が必要な作付け：収穫予定日を過ぎて栽培中／収穫予定日が空のまま栽培中で6か月以上
-function needsUpdate(plantings) {
-  return (plantings || []).filter(function (p) { return FC.isOverdue(p, today) || FC.isLongNoHarvest(p, today, 6); })
-    .map(function (p) {
-      var why;
-      if (FC.isOverdue(p, today)) {
-        // 同じ場所に後から植えた作物があれば、判定上は終わった扱い（状態だけ「栽培中」のまま）
-        var shown = FC.activeList(plantings, p.ridgeId, today).indexOf(p) >= 0;
-        why = shown ? "収穫予定 " + p.harvestDate + " を過ぎて栽培中（続くなら予定日を延ばす／終わったなら収穫済に）"
-                    : "同じ場所に後から別の作物 → 終わった扱い。収穫済（または失敗）に";
-      } else why = "収穫予定日が空のまま栽培中（" + p.plantDate + "植付）";
-      return { p: p, why: why };
-    });
-}
+// 「状態の更新」（収穫予定日を過ぎた栽培中など）は出さない。収穫予定日はあくまで予定で、植わっているかは状態で決まるため。
+// 植え替えのときは本体が前作を「収穫済にしますか」と聞く。付け忘れは「今の畑」に残った名前で気づける（2026-11-27 ユーザー判断）
 // 農薬管理へ未記入の防除（日誌の本文に印が残っているもの）
 function sprayTodo(journal) {
   var out = [];
@@ -212,57 +205,46 @@ function sprayTodo(journal) {
   return out.sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
 }
 
-/* ---------- 作物の絵と色 ---------- */
-var ICONS = [
-  [/トマト/, "🍅"], [/ナス/, "🍆"], [/キュウリ/, "🥒"], [/ピーマン|パプリカ|シシトウ/, "🫑"], [/トウガラシ|唐辛子/, "🌶️"],
-  [/トウモロコシ/, "🌽"], [/サツマイモ/, "🍠"], [/ジャガイモ|サトイモ|キャッサバ|ヤーコン|ヤマイモ|イモ/, "🥔"],
-  [/タマネギ|玉ねぎ/, "🧅"], [/ニンニク/, "🧄"], [/ニンジン/, "🥕"], [/ショウガ/, "🫚"],
-  [/ブロッコリー|カリフラワー/, "🥦"], [/キャベツ|ハクサイ|白菜|レタス|ホウレンソウ|コマツナ|小松菜|ミズナ|チンゲン|菜/, "🥬"],
-  [/エダマメ|ダイズ|大豆|ソラマメ|インゲン|エンドウ|マメ|豆|ラッカセイ|落花生/, "🫛"],
-  [/スイカ/, "🍉"], [/メロン/, "🍈"], [/イチゴ/, "🍓"], [/カボチャ/, "🎃"], [/ネギ|ニラ|ラッキョウ/, "🌿"],
-  [/ヒマワリ/, "🌻"]
-];
-function cropIcon(name) {
-  for (var i = 0; i < ICONS.length; i++) if (ICONS[i][0].test(name)) return ICONS[i][1];
-  return "🌱";
-}
 
 /* ---------- 表示 ---------- */
 // やることのタイル。件数があれば目立つ色で、タップすると中身とボタンが出る
-function card(icon, title, n, items, link, linkText, emptyText, doneText) {
+function card(id, icon, title, n, items, link, linkText, emptyText, doneText) {
   var list = items.slice(0, 6).map(function (t) { return "<li>" + t + "</li>"; }).join("") +
     (items.length > 6 ? "<li>…ほか " + (items.length - 6) + " 件</li>" : "");
-  return '<details class="tile ' + (n ? "todo" : "ok") + '"><summary><div class="ic">' + (n ? icon : "✅") + '</div>' +
+  return '<details class="tile ' + (n ? "todo" : "ok") + '" id="' + id + '"><summary><div class="ic">' + (n ? icon : "✅") + '</div>' +
     '<div><div class="tt">' + esc(title) + '</div><div class="st">' + esc(n ? doneText : emptyText) + '</div></div>' +
     '<div class="badge">' + (n ? n : "0") + '</div></summary>' +
     (n ? '<div class="body"><ul>' + list + "</ul>" + (link ? '<a class="btn go" href="' + link + '">' + esc(linkText) + "</a>" : "") + "</div>" : "") +
     "</details>";
 }
+// 空の挨拶の下に、やることを名前と件数で並べる。押すとそのタイルを開いて移動する
 function renderHero() {
-  var n = counts.todo + counts.tablet;
-  $("#hero-msg").innerHTML = !counts.ready ? "" : n
-    ? '<div class="msg"><span class="big">' + n + "</span>今日のやることがあります 👇</div>"
+  var list = counts.todo.slice();
+  if (counts.tablet) list.push({ go: "tablet-card", icon: "📱", label: "タブレット用ファイルを作る", n: 0 });
+  $("#hero-msg").innerHTML = !counts.ready ? "" : list.length
+    ? '<div class="msg"><span class="lead">今日のやること</span>' + list.map(function (t) {
+        return '<button class="chip" data-go="' + t.go + '">' + t.icon + " " + esc(t.label) + (t.n ? " <b>" + t.n + "件</b>" : "") + "</button>";
+      }).join("") + "</div>"
     : '<div class="msg done"><span class="big">✓</span>やることはありません。畑を楽しみましょう 🌞</div>';
 }
 function renderTodo(fd, journal, ignored) {
   var plantings = (fd && fd.plantings) || [];
   var imp = FC.importCandidates(journal, plantings, ignored);
-  var upd = needsUpdate(plantings);
   var spr = sprayTodo(journal);
   $("#todo").innerHTML =
-    card("🌱", "取り込み待ち", imp.length, imp.map(function (c) {
+    card("tile-imp", "🌱", "取り込み待ち", imp.length, imp.map(function (c) {
       return "<b>" + esc(FC.bedName(c.ridgeId)) + "</b> " + c.from + "〜" + c.to + "%　" + esc(c.kind) + " " + esc(c.cropName || "（作物名なし）") +
         (c.dupOf ? ' <span class="warn">登録済みかも</span>' : "") + "<small>" + esc(c.date) + "</small>";
     }), "farm-management-complete.html#input", "作付け入力で取り込む", "取り込むものはありません", "現場で植えた記録を作付けに") +
-    card("🔄", "状態の更新", upd.length, upd.map(function (x) {
-      return "<b>" + esc(FC.bedName(x.p.ridgeId)) + "</b> " + cropIcon(x.p.cropName) + " " + esc(x.p.cropName) + "（" + FC.pFrom(x.p) + "〜" + FC.pTo(x.p) + "%）<small>" + esc(x.why) + "</small>";
-    }), "farm-management-complete.html#history", "作付け履歴で直す", "付け忘れはありません", "収穫済・失敗の付け忘れ") +
-    card("🧪", "農薬の記入", spr.length, spr.map(function (e) {
+    card("tile-spr", "🧪", "農薬の記入", spr.length, spr.map(function (e) {
       return esc(e.date) + "　" + esc(e.title || "");
     }), "pesticide.html", "農薬管理で散布記録を付ける", "未記入はありません", "防除の散布記録がまだ");
   if (spr.length) $("#todo").lastElementChild.insertAdjacentHTML("beforeend",
     '<div class="body" style="padding-top:0"><small>散布記録を付けたら、日誌でその記録を編集して本文の「' + esc(FC.SPRAY_TODO) + '」を消してください。</small></div>');
-  counts.todo = (imp.length ? 1 : 0) + (upd.length ? 1 : 0) + (spr.length ? 1 : 0);
+  counts.todo = [
+    { go: "tile-imp", icon: "🌱", label: "現場の定植を取り込む", n: imp.length },
+    { go: "tile-spr", icon: "🧪", label: "農薬の散布記録を付ける", n: spr.length }
+  ].filter(function (t) { return t.n; });
   counts.ready = 1;
   renderHero();
 }
@@ -371,6 +353,13 @@ $("#login").addEventListener("click", function () {
   });
 });
 $("#make-tablet").addEventListener("click", makeTabletFile);
+// 空の挨拶のやることを押すと、そのタイルを開いて画面をそこへ移す
+$("#hero-msg").addEventListener("click", function (ev) {
+  var c = ev.target.closest(".chip"); if (!c) return;
+  var t = document.getElementById(c.getAttribute("data-go")); if (!t) return;
+  if (t.tagName === "DETAILS") t.open = true;
+  t.scrollIntoView({ behavior: "smooth", block: "center" });
+});
 // 他のページで作業して戻ってきたら読み直す
 document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && uid) load(); });
 </script>

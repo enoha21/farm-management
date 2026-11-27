@@ -213,15 +213,17 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 
 GitHub Pages のいちばん上（…/farm-management/）は入口ページ。ログイン後に farmData・journal・importIgnored と
 各世代バックアップの最新1件（backups / journalBackups / pesticideBackups を limitToLast(1)）を**読むだけ**で集めて表示する。
-- やること：取り込み待ちの定植・播種（FarmCommon.importCandidates）／状態の更新が必要な作付け（isOverdue・isLongNoHarvest）／
-  農薬管理へ未記入の防除（本文の FarmCommon.SPRAY_TODO）。各カードから本体の該当タブ（#input・#history など）や各ページへ
+- やること：取り込み待ちの定植・播種（FarmCommon.importCandidates）／農薬管理へ未記入の防除（本文の FarmCommon.SPRAY_TODO）。
+  各カードから本体の該当タブ（#input など）や各ページへ。
+  「状態の更新」（収穫予定日を過ぎた栽培中など）は**出さない**（2026-11-27 ユーザー判断：収穫予定日は予定なので無視してよい。
+  植え替え時は本体が前作を収穫済にするか聞き、付け忘れは「今の畑」に残った名前で気づける）。tools/farm-status.js も同じ
 - バックアップの最終日、日誌の書き出し日（localStorage journalLastExport）
 - タブレット用の作付けファイル：本体のエクスポートと同じ形を作る（localStorage tabletPlantingsAt と lastExport を記録）。
   作ったあとに farmData.lastUpdated が新しければ作り直しを促す
 - 今の畑：12本の畝ごとに今の作物名（FarmCommon.cropsOn）を北から文字で並べるだけ。空きは土の色の点線枠。
   狭い画面は3列×2段。絵で範囲を描く版は「込み合ってわからない」とユーザーが判断し、文字に戻した（2026-11-27）。
   画面に戻ったら読み直す
-- 見た目（2026-11-27 作り直し）：文字を減らし絵と色で出す。空の挨拶にやることの数、やることは絵のタイル（タップで中身）、
+- 見た目（2026-11-27 作り直し）：文字を減らし絵と色で出す。空の挨拶の下にやることを名前と件数のボタンで並べる（数だけだとどれかわからないため。押すとそのタイルを開いて移動）、やることは絵のタイル（タップで中身）、
   バックアップは緑・黄のランプ、説明は「くわしい説明」の中へ。前の見た目は backup_20261127\home_v1 にある
 - クラウドには一切書き込まない。本体は `#map|#input|#history|#warnings|#plan|#guide|#data` でタブを指定して開ける
 - 本体・日誌・農薬管理の上に「🏠 入口」リンク。以前の index.html（本体へ移動するだけ）は backup_20261127 にある
@@ -233,7 +235,7 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
 判定を変えるときはここだけを直す（以前は4通りあって結果が食い違っていた）。個人情報は入れない（公開リポジトリ）。
 - 各ページは `<script src="farm-common.js">`（field は `../farm-common.js`）。**GitHub に上げるときは farm-common.js も一緒に上げる**（無いと本体・日誌・農薬管理が動かない）
 - field/build.js が hatake.html に埋め込む。hatake.html には作った日時（版）が出る
-- `isLongNoHarvest`：収穫予定日が空のまま栽培中で6か月以上（farm-status が状態の更新が必要な作付けとして出す）
+- `isOverdue`・`isLongNoHarvest`：予定日超え／収穫予定日が空のまま6か月以上の判定（isOverdue は activeList の内部で使う。isLongNoHarvest は今どこからも使っていない。「状態の更新」の一覧はもう出さない）
 - ほかに `importCandidates`（取り込み候補。本体と入口ページで共通）・`SPRAY_TODO`（防除の印。日誌・タブレット・入口で共通）・
   `encodeIgnoreKey`/`decodeIgnoreKey`・`bedName`（F1R6→北畝1）。説明書きにも「firebase」の語を書かない（タブレット版の点検で外部参照と区別するため）
 
@@ -314,7 +316,7 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
   - completed/failed：収穫日が空なら終わり。収穫日があっても今日以降の表示には出さない
   - active：今日以降の表示では収穫予定日を過ぎても植わっている扱い。ただし同じ区間に後から植えた作付けがあれば終わり
   - 収穫日が空で植えて365日超は出さない。過去の日付は植付日・収穫日で判定
-  - tools/farm-status.js は「予定日を過ぎた栽培中」を状態の更新が必要な作付けとして一覧に出す
+  - 「予定日を過ぎた栽培中」を状態の更新として一覧に出すことはしない（入口ページ・tools/farm-status.js とも。2026-11-27）
 
 ## 運用メモ
 
