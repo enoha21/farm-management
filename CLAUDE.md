@@ -299,7 +299,9 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
   （`buildImportCandidates`：日誌1件×畝×範囲、`plantingFromCandidate`：科は findFamily、季節は3〜9月=春夏）。
   登録した作付けに `sourceJournalKey`（日誌id|畝、同じ畝の2か所目以降は |2…。以前の形 id|畝|from-to も取り込み済みとして扱う）を残して二重登録を防ぐ。
   同じ畝・同じ作物・前後14日・場所が重なる作付けがあれば「登録済みかも」（dupOf）。「外す」は localStorage と users/{uid}/importIgnored
-- 読み込み時の科の付け直し（normalizeFamilies）は appState.familyNotice に一覧を残し、画面の上で知らせる
+- 読み込み時の科の付け直し（normalizeFamilies）は appState.familyNotice に一覧を残し、画面の上で知らせる。
+  クラウドから読んで付け直しがあれば、その場で一度だけ autoSave する（2026-11-27。以前は画面の中だけで、保存するまで開くたびに知らせが出続けた）。
+  世代バックアップには付け直す前の姿が残る
 - 現場入力：画面に戻ると作業日を今日に（自分で変えた日は残す）、今日以外は「○月○日（曜日）の記録です」。
   前に読み込んだ指示書は field.instHistory に10件まで残し、ファイルにしていない結果は書き出しに全部入れる（instructionResults は配列）
 - farm-status：instructionResults は配列も読む。30日より古い指示書は「前回」として扱わない。作業指示書は `作業指示書_YYYYMMDD.json`（以前の _MMDD も読む）

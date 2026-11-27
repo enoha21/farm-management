@@ -328,8 +328,8 @@
         if (data) {
           appState.plantings = data.plantings || [];
           appState.plans = data.plans || [];
-          // 科の付け直しは画面の中だけ（世代バックアップ ensureDailyBackup には元の data のまま退避される）
-          normalizeFamilies();
+          // 科の付け直し（世代バックアップ ensureDailyBackup には元の data のまま退避される）
+          var familyFixed = normalizeFamilies();
           try { localStorage.setItem('farmAppData', JSON.stringify({ plantings: appState.plantings, plans: appState.plans })); } catch(e) {}
           // その日最初の状態を世代バックアップとして退避（編集前の姿が残る）
           ensureDailyBackup(data);
@@ -338,6 +338,9 @@
         // （読込失敗時は cloudLoaded=false のままなのでクラウドは上書きされない）
         cloudLoaded = true;
         syncStatus = 'synced';
+        // 付け直した科はその場で一度だけクラウドに保存する（以前は画面の中だけで、開くたびに同じ知らせが出続けていた）。
+        // 保存はふだんと同じ autoSave（他の端末で後から変更があれば書かずに止まる）。次に開いたときは付け直すものがないので知らせは出ない
+        if (data && familyFixed) autoSave();
       } catch(e) {
         syncStatus = 'offline';
       }
@@ -360,7 +363,7 @@
     }
 
     // 登録済みの記録で科が「その他」のものを、今の作物一覧で付け直す（作物一覧に名前を足したときのため）。
-    // 画面の中だけで直し、次に保存したときにクラウドへ反映される。手で選んだ科（その他以外）は変えない。
+    // クラウドから読み込んだときは、直した内容をその場で一度だけ保存する（loadDataFromFirebase）。手で選んだ科（その他以外）は変えない。
     // 付け直した内容は appState.familyNotice に「作物名 → 科」の一覧で残し、画面の上で知らせる。
     function normalizeFamilies() {
       let n = 0;
@@ -1228,13 +1231,13 @@
             </div>
       `;
 
-      // 科を付け直したときの知らせ（作物一覧に名前を足したため。次の保存でクラウドに反映される）
+      // 科を付け直したときの知らせ（作物一覧に名前を足したため。読み込んだその場でクラウドにも保存する）
       if (appState.familyNotice) {
         html += '<div class="bg-yellow-50 border border-yellow-300 rounded-lg p-3 mb-3 text-sm">' +
           '<div class="flex justify-between items-start gap-2"><b>科を付け直しました（' + appState.familyNotice.count + '件）</b>' +
           '<button class="btn btn-gray" onclick="appState.familyNotice=null;render()" aria-label="閉じる">×</button></div>' +
           '<div class="mt-1">' + appState.familyNotice.list.map(escHtml).join('／') + '</div>' +
-          '<div class="text-xs text-gray-600 mt-1">科が「その他」だった作付けを、作物一覧で判定し直しました。連作の点検の対象になります。次に何かを保存したときにクラウドへ反映されます。</div></div>';
+          '<div class="text-xs text-gray-600 mt-1">科が「その他」だった作付けを、作物一覧で判定し直し、クラウドにも保存しました。連作の点検の対象になります。このお知らせは今回だけです（× で閉じられます）。</div></div>';
       }
 
       // 圃場マップタブ
