@@ -183,8 +183,8 @@ table.t td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:to
         <div class="checks" id="s-checks"></div>
         <div class="actions">
           <button class="go" id="s-save">記録する</button>
-          <button class="ghost" id="s-clear">入力を消す</button>
           <span class="msg" id="s-msg"></span>
+          <button class="ghost" id="s-clear" style="margin-left:auto">入力を消す</button>
         </div>
       </section>
     </div>
@@ -712,6 +712,8 @@ async function saveSpray(){
 }
 
 function clearSpray(){
+  const typed = state.beds.size || $("#s-prod").value || $("#s-amt").value || $("#s-liq").value || $("#s-note").value.trim();
+  if (typed && !confirm("入力した内容（畝・農薬・量・メモ）を消します。よろしいですか？")) return;
   state.beds.clear();
   ["#s-dil", "#s-liq", "#s-amt", "#s-spramt", "#s-note", "#s-appfilter"].forEach(s => { $(s).value = ""; delete $(s).dataset.touched; });
   $("#s-prod").value = ""; $("#s-spr").value = "";
@@ -868,7 +870,7 @@ function renderMaster(){
     `</tbody></table><div class="small" style="margin-top:8px">スミチオン乳剤とダイアジノン粒剤３は販売元違いの製品があり、適用が異なります。
     ラベルの登録番号と同じものにチェックを入れてください。</div>`;
   $$("[data-own]").forEach(c => c.addEventListener("change", async () => {
-    await db.ref(`${base()}/owned/${c.dataset.own}`).set(c.checked ? true : null);
+    await db.ref(`${base()}/owned/${c.dataset.own}`).set(c.checked);   // 外したものも false で残す（全部外しても初期値に戻らないように）
     state.owned[c.dataset.own] = c.checked;
     renderSprayForm(); renderStock();
   }));

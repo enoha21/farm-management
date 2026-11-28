@@ -41,6 +41,18 @@ GitHub Pages で公開中: https://enoha21.github.io/farm-management/farm-manage
   違えば書かずに `handleSaveConflict()`（知らせる・画面の内容を localStorage `farmAppData_conflict_時刻` に控える・読み直す）
 - 保存は `_saveChain` で1つずつ順番に行う（自分の続けての保存を取り違えない）。画面に戻ったとき（visibilitychange）も確かめて読み直す
 
+**端末内の未送信の変更**（2026-11-29 追加・削除しないこと）:
+- localStorage `farmAppData` は `{plantings, plans, uid, baseStamp, dirty}`。`writeLocal(dirty, base)` で書く
+  - autoSave は必ず dirty:true で書き、クラウド保存が成功し後続の変更がなければ dirty:false・baseStamp=新しい lastUpdated
+  - 読み込み時、dirty なら：クラウドの lastUpdated === baseStamp → 端末の内容を残してクラウドへ送る／違う → 控え（farmAppData_conflict_）＋知らせてクラウドを使う
+  - 以前は「読み込み中に操作した変更」「保存に失敗した変更」が読み込み完了で黙って消えていた（再監査 2026-11-29 重大1）
+  - uid が今のアカウントと違う端末データは使わない（uid の無い古い形はそのまま使う）
+- `sanitizeRecords()`：区間 from/to が数でない・範囲外なら 0/100 に直す（読み込み時・取り込み時）。
+  NaN が1件でもあるとクラウドが保存を断り、以後の変更が全部届かなくなっていた（重大2。計画の区間を空欄で保存すると起きた）
+- 収穫済は確認画面（`appState.harvestDialog`：収穫日＝今日/予定日/選ぶ＋一言メモ）、失敗は confirm。
+  変えたあと10秒「元に戻す」（`showUndo`/`doUndo`、変える前の1件を戻す）。描画は `renderOverlays()`（render の最後）
+- 表示に出す利用者の文字（作物名・品種・メモ・科・警告文）は `escHtml`（title 属性は `cropTip`）を通す
+
 **重要な保護機構**（削除・変更しないこと）:
 - `cloudLoaded` フラグ: クラウド読込完了前の保存はローカルのみ。
   新端末（ローカル空）でログイン直後に操作しても空データでクラウドを上書きしない。
@@ -329,7 +341,7 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
 ## 今後の改善候補（未実装）
 
 - スマホの操作ボタン拡大・屋外向けコントラスト改善
-- ユーザー入力のHTMLエスケープ（引用符で表示が崩れる問題）
+- ユーザー入力のHTMLエスケープ：本体は 2026-11-29 に対応済み（日誌・農薬管理は esc で対応済み）
 - 印刷レイアウトの改善
 - 圃場・畝の追加・削除機能（現在は固定2圃場×6畝）
 - 収量記録機能

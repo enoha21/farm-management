@@ -12,7 +12,7 @@
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
-    .input { width:100%; padding:8px 12px; border:2px solid #d1d5db; border-radius:8px; font-size:0.875rem; background:#fff; }
+    .input { width:100%; padding:8px 12px; border:2px solid #d1d5db; border-radius:8px; font-size:16px; background:#fff; }  /* 16px未満だとiPhoneが入力のたびに拡大する */
     .input:focus { outline:none; border-color:#16a34a; }
     .btn { padding:8px 16px; border-radius:8px; font-weight:bold; cursor:pointer; transition:all 0.2s; border:none; }
     .btn-green { background:#16a34a; color:white; }
@@ -254,21 +254,46 @@
     let cloudStamp = null;
     let _saveChain = Promise.resolve();
 
+    // ===== 端末内の保存（localStorage 'farmAppData'） =====
+    // 作付け・計画に加えて次を持つ：
+    //  - uid：だれのデータか（同じ端末で別のアカウントに切り替えたとき、前の人のデータを使わない）
+    //  - baseStamp：このデータのもとになったクラウドの lastUpdated
+    //  - dirty：クラウドにまだ届いていない変更があるか
+    // クラウドの読み込み中（電波の弱い畑など）や保存に失敗したときの変更は dirty のまま端末に残り、
+    // 次にクラウドを読んだとき、クラウドが baseStamp のまま変わっていなければその変更をクラウドへ送る
+    //（以前は読み込みが終わった時点で黙って消えていた）。クラウドが変わっていれば控えを残して知らせる。
+    let localBase = null, localDirty = false, _localSeq = 0;
+    function writeLocal(dirty, base) {
+      if (base !== undefined) localBase = base;
+      localDirty = dirty;
+      try {
+        localStorage.setItem('farmAppData', JSON.stringify({
+          plantings: appState.plantings, plans: appState.plans,
+          uid: currentUser ? currentUser.uid : null, baseStamp: localBase, dirty: dirty }));
+      } catch(e) {}
+    }
+    function saveConflictCopy() {
+      try { localStorage.setItem('farmAppData_conflict_' + Date.now(), JSON.stringify({ plantings: appState.plantings, plans: appState.plans, savedAt: new Date().toISOString() })); } catch(e) {}
+    }
+
     function handleSaveConflict() {
       // この画面の変更は端末内に退避してから、最新を読み直す
-      try { localStorage.setItem('farmAppData_conflict_' + Date.now(), JSON.stringify({ plantings: appState.plantings, plans: appState.plans, savedAt: new Date().toISOString() })); } catch(e) {}
+      saveConflictCopy();
       alert('他の端末（携帯など）で作付けが変更されていました。\n\nこの画面での直前の変更は、クラウドに保存していません（端末内に控えを残しました）。\nOK を押すと最新のデータを読み直します。読み直したあと、同じ操作をもう一度してください。');
+      localDirty = false;   // 控えは残したので、読み直しではクラウドの内容を使う
       cloudLoaded = false;
       loadDataFromFirebase();
     }
 
     function autoSave() {
       const data = { plantings: appState.plantings, plans: appState.plans };
-      // ローカルバックアップ
-      try { localStorage.setItem('farmAppData', JSON.stringify(data)); } catch(e) {}
+      // ローカルバックアップ（クラウドに届くまでは「未送信あり」として残す）
+      const seq = ++_localSeq;
+      writeLocal(true, cloudLoaded ? cloudStamp : localBase);
       // クラウド保存（ログイン時のみ）
       if (!firebaseDb || !currentUser) { syncStatus = 'offline'; updateSyncIndicator(); return; }
-      // クラウドの読込が完了する前は書き込まない（空・古いデータでの上書き事故を防止）
+      // クラウドの読込が完了する前は書き込まない（空・古いデータでの上書き事故を防止）。
+      // 変更は端末内に残り、読み込みが終わったら送る（loadDataFromFirebase）
       if (!cloudLoaded) { syncStatus = 'loading'; updateSyncIndicator(); return; }
       ensureDailyBackup(data);
       syncStatus = 'saving';
@@ -283,6 +308,8 @@
           // 保存する時点の最新の画面の内容を書く
           return ref.set({ plantings: appState.plantings, plans: appState.plans, lastUpdated: stamp }).then(() => {
             cloudStamp = stamp;
+            // この保存のあとに変更がなければ「送信済み」。あれば後の保存が送る
+            writeLocal(seq !== _localSeq, stamp);
             syncStatus = 'synced'; updateSyncIndicator();
           });
         });
@@ -295,6 +322,11 @@
       _saveChain = _saveChain.then(() =>
         firebaseDb.ref('users/' + currentUser.uid + '/farmData/lastUpdated').once('value').then(snap => {
           if ((snap.val() || null) !== cloudStamp) {
+            // 取り込みの候補は古い作付けで作ったものなので出し直してもらう（二重登録を防ぐ）
+            if (appState.importRows && appState.importRows.length) {
+              appState.importRows = [];
+              appState.importMsg = '他の端末で作付けが変わったので、候補を消しました。もう一度「日誌から探す」を押してください';
+            }
             loadDataFromFirebase().then(() => { syncStatus = 'reloaded'; updateSyncIndicator(); });
           }
         })
@@ -306,11 +338,34 @@
         const saved = localStorage.getItem('farmAppData');
         if (saved) {
           const data = JSON.parse(saved);
+          // 別のアカウントの端末内データは使わない（uid の無い古い形はそのまま使う）
+          if (data.uid && currentUser && data.uid !== currentUser.uid) {
+            appState.plantings = []; appState.plans = []; localBase = null; localDirty = false;
+            return;
+          }
           appState.plantings = data.plantings || [];
           appState.plans = data.plans || [];
+          localBase = data.baseStamp || null;
+          localDirty = !!data.dirty;
+          sanitizeRecords();
           normalizeFamilies();
         }
       } catch(e) {}
+    }
+
+    // 区間（from/to）が数でない・範囲外の記録を直す。クラウドは数でない値（NaN）を受け付けず、
+    // 1件でもあると以後の保存が全部断られるため（作付け計画の区間を空欄で保存したときに起きていた）
+    function sanitizeRecords() {
+      const fix = (p) => {
+        if (!p) return p;
+        let f = Number(p.from), t = Number(p.to);
+        if (!Number.isFinite(f) || f < 0 || f > 100) f = 0;
+        if (!Number.isFinite(t) || t < 0 || t > 100) t = 100;
+        if (f >= t) { f = 0; t = 100; }
+        return (f === p.from && t === p.to) ? p : Object.assign({}, p, { from: f, to: t });
+      };
+      appState.plantings = (appState.plantings || []).map(fix);
+      appState.plans = (appState.plans || []).map(fix);
     }
 
     async function loadDataFromFirebase() {
@@ -324,23 +379,37 @@
         const uid = currentUser.uid;
         const snapshot = await firebaseDb.ref('users/' + uid + '/farmData').once('value');
         const data = snapshot.val();
-        cloudStamp = (data && data.lastUpdated) || null;   // 保存の直前にこれと比べる
-        if (data) {
+        const remoteStamp = (data && data.lastUpdated) || null;
+        cloudStamp = remoteStamp;   // 保存の直前にこれと比べる
+        let pushLocal = false;
+        // 端末内にクラウドへ届いていない変更がある（読み込み中に操作した・前回の保存に失敗した）
+        if (localDirty) {
+          if (remoteStamp === localBase) {
+            // クラウドはその変更のもとの姿のまま → 画面（端末内）の内容を残してクラウドへ送る
+            pushLocal = true;
+          } else {
+            // その間に他の端末でクラウドが変わっていた → 端末の変更は控えに残し、クラウドの内容を使う
+            saveConflictCopy();
+            alert('クラウドに届いていなかったこの端末の変更がありましたが、その間に他の端末（携帯など）で作付けが変更されていました。\n\nクラウドの最新の内容を表示します。この端末での変更は端末内に控えを残しました。\n必要なら、同じ操作をもう一度してください。');
+          }
+        }
+        if (data && !pushLocal) {
           appState.plantings = data.plantings || [];
           appState.plans = data.plans || [];
+          sanitizeRecords();
           // 科の付け直し（世代バックアップ ensureDailyBackup には元の data のまま退避される）
           var familyFixed = normalizeFamilies();
-          try { localStorage.setItem('farmAppData', JSON.stringify({ plantings: appState.plantings, plans: appState.plans })); } catch(e) {}
-          // その日最初の状態を世代バックアップとして退避（編集前の姿が残る）
-          ensureDailyBackup(data);
+          writeLocal(false, remoteStamp);
         }
+        // その日最初の状態を世代バックアップとして退避（編集前の姿が残る）
+        if (data) ensureDailyBackup(data);
         // 読込完了 → 以後クラウド保存を許可
         // （読込失敗時は cloudLoaded=false のままなのでクラウドは上書きされない）
         cloudLoaded = true;
         syncStatus = 'synced';
-        // 付け直した科はその場で一度だけクラウドに保存する（以前は画面の中だけで、開くたびに同じ知らせが出続けていた）。
-        // 保存はふだんと同じ autoSave（他の端末で後から変更があれば書かずに止まる）。次に開いたときは付け直すものがないので知らせは出ない
-        if (data && familyFixed) autoSave();
+        // 読み込み中の変更・付け直した科は、ここで一度だけクラウドに保存する。
+        // 保存はふだんと同じ autoSave（他の端末で後から変更があれば書かずに止まる）
+        if (pushLocal || (data && familyFixed)) autoSave();
       } catch(e) {
         syncStatus = 'offline';
       }
@@ -412,7 +481,7 @@
     function rangesNear(a, b) {
       const af = a.from == null ? 0 : +a.from, at = a.to == null ? 100 : +a.to;
       const bf = b.from == null ? 0 : +b.from, bt = b.to == null ? 100 : +b.to;
-      return af < bt + ROTATION_MARGIN && bf < at + ROTATION_MARGIN;
+      return af <= bt + ROTATION_MARGIN && bf <= at + ROTATION_MARGIN;   // 間がちょうど5%も含める
     }
     function rangeText(p) { return (p.from == null ? 0 : p.from) + '〜' + (p.to == null ? 100 : p.to) + '%'; }
 
@@ -457,7 +526,11 @@
             if (monthsBetween(p.plantDate, start) < 2) return false;
           } else if (!(p.status === 'completed' || p.status === 'failed')) return false;
           // 失敗してから2か月以内のまき直し・植え直しは、連作ではなく同じ作のやり直しとして数えない
-          if (p.status === 'failed' && p.plantDate && monthsBetween(p.plantDate, start) < 2) return false;
+          //（失敗した日＝今日までの収穫日。無ければ植付日）
+          if (p.status === 'failed') {
+            const failedOn = rotationEndDate(p);
+            if (failedOn && failedOn <= start && monthsBetween(failedOn, start) < 2) return false;
+          }
           const end = prevEnd(p);
           if (!end || end > start) return false;
           return monthsBetween(end, start) < minYears * 12;
@@ -559,7 +632,10 @@
       if (!f.cropName.trim()) { alert('作物名を入力してください'); return; }
       if (!f.startMonth) { alert('開始月を入力してください'); return; }
       if (!f.endMonth) { alert('終了月を入力してください'); return; }
-      if (f.from >= f.to) { alert('区間の値を確認してください（開始 < 終了）'); return; }
+      // 数値欄が空・不正のとき（NaN）は既定値に戻す（NaN のままだとクラウドが保存を断る）
+      if (!Number.isFinite(f.from)) f.from = 0;
+      if (!Number.isFinite(f.to)) f.to = 100;
+      if (f.from < 0 || f.to > 100 || f.from >= f.to) { alert('区間は 0〜100% で「開始 < 終了」にしてください（現在：' + f.from + '〜' + f.to + '%）'); return; }
 
       if (appState.planEditId) {
         appState.plans = appState.plans.map(p =>
@@ -587,8 +663,10 @@
       const plan = appState.plans.find(p => p.id === planId);
       if (!plan) return;
       if (!confirm(`「${plan.cropName}」の計画を作付け実績に変換しますか？\n計画は削除され、栽培中として記録されます。`)) return;
-      const startYear = parseInt((plan.startMonth || '').substring(0, 4)) || new Date().getFullYear();
-      const startMonth = parseInt((plan.startMonth || '').substring(5, 7)) || 4;
+      // 植付日は今日なので、年と季節も今日から決める（year は植付日の年に統一している）
+      const plantDate = todayStr();
+      const startYear = parseInt(plantDate.substring(0, 4));
+      const startMonth = parseInt(plantDate.substring(5, 7));
       const season = (startMonth >= 3 && startMonth <= 9) ? '春夏' : '秋冬';
       const planting = {
         id: 'p' + Date.now(),
@@ -599,7 +677,7 @@
         count: '',
         from: plan.from,
         to: plan.to,
-        plantDate: todayStr(),
+        plantDate: plantDate,
         harvestDate: plan.endMonth ? plan.endMonth + '-28' : '',
         year: startYear,
         season: season,
@@ -644,11 +722,11 @@
           var left = idx * w;
           if (c._isExisting) {
             // 栽培中実績：白地＋左カラーボーダー
-            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:#fff;border-left:5px solid ' + col + ';border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:1px 3px;z-index:1" title="' + cropTip(c, '（栽培中）') + '"><span style="font-size:' + fs + ';color:' + col + ';font-weight:bold;text-align:center;line-height:1.1;word-break:break-all">📌' + c.cropName + '</span></div>';
+            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:#fff;border-left:5px solid ' + col + ';border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:1px 3px;z-index:1" title="' + cropTip(c, '（栽培中）') + '"><span style="font-size:' + fs + ';color:' + col + ';font-weight:bold;text-align:center;line-height:1.1;word-break:break-all">📌' + escHtml(c.cropName) + '</span></div>';
           } else {
             // 計画 or 現在の作付け：ベタ塗り
             var ws = c._warns || [];
-            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:' + col + ';display:flex;align-items:center;justify-content:center;border-bottom:2px solid #fff;' + (ws.length>0?'box-shadow:inset 0 0 0 3px #dc2626;':'') + 'box-sizing:border-box;padding:1px 3px;z-index:2" title="' + cropTip(c, c._isExisting===false&&c._warns!==undefined?'（計画）':'') + '"><span style="font-size:' + fs + ';color:white;font-weight:bold;text-shadow:0 0 2px rgba(0,0,0,0.6);text-align:center;line-height:1.1;word-break:break-all">' + c.cropName + '</span></div>';
+            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:' + col + ';display:flex;align-items:center;justify-content:center;border-bottom:2px solid #fff;' + (ws.length>0?'box-shadow:inset 0 0 0 3px #dc2626;':'') + 'box-sizing:border-box;padding:1px 3px;z-index:2" title="' + cropTip(c, c._isExisting===false&&c._warns!==undefined?'（計画）':'') + '"><span style="font-size:' + fs + ';color:white;font-weight:bold;text-shadow:0 0 2px rgba(0,0,0,0.6);text-align:center;line-height:1.1;word-break:break-all">' + escHtml(c.cropName) + '</span></div>';
           }
         });
       }
@@ -737,7 +815,7 @@
             var top = idx * ROW_H + 3;
             var h = ROW_H - 6;
             var col = (CROP_FAMILIES[item.cropFamily] && CROP_FAMILIES[item.cropFamily].color) || '#999';
-            var label = item.cropName + '  ' + item.from + '〜' + item.to + '%';
+            var label = escHtml(item.cropName) + '  ' + item.from + '〜' + item.to + '%';
             if (item._isExisting) {
               out += '<div style="position:absolute;left:calc(' + lPct + '% + 2px);width:calc(' + wPct + '% - 4px);top:' + top + 'px;height:' + h + 'px;background:#fff;border:2px solid ' + col + ';border-left:6px solid ' + col + ';border-radius:4px;display:flex;align-items:center;padding:0 5px;box-sizing:border-box;overflow:hidden" title="' + cropTip(item, '（栽培中）') + '">';
               out += '<span style="font-size:11px;color:' + col + ';font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📌' + label + '</span>';
@@ -745,7 +823,7 @@
             } else {
               var ws = item._warns || [];
               var warnBorder = ws.length > 0 ? 'box-shadow:0 0 0 2px #dc2626,inset 0 0 0 1px rgba(255,255,255,0.3);' : '';
-              out += '<div style="position:absolute;left:calc(' + lPct + '% + 2px);width:calc(' + wPct + '% - 4px);top:' + top + 'px;height:' + h + 'px;background:' + col + ';border-radius:4px;' + warnBorder + 'display:flex;align-items:center;padding:0 5px;box-sizing:border-box;overflow:hidden;cursor:pointer" onclick="appState.showPlanForm=true;appState.planEditId=\'' + item._pid + '\';appState.planForm=Object.assign({},appState.plans.find(function(x){return x.id===\'' + item._pid + '\';}));render()" title="' + item.cropName + '（計画）- クリックで編集">';
+              out += '<div style="position:absolute;left:calc(' + lPct + '% + 2px);width:calc(' + wPct + '% - 4px);top:' + top + 'px;height:' + h + 'px;background:' + col + ';border-radius:4px;' + warnBorder + 'display:flex;align-items:center;padding:0 5px;box-sizing:border-box;overflow:hidden;cursor:pointer" onclick="appState.showPlanForm=true;appState.planEditId=\'' + item._pid + '\';appState.planForm=Object.assign({},appState.plans.find(function(x){return x.id===\'' + item._pid + '\';}));render()" title="' + cropTip(item, '（計画）') + '&#10;クリックで編集">';
               out += '<span style="font-size:11px;color:white;font-weight:bold;text-shadow:0 1px 2px rgba(0,0,0,0.4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (ws.length>0?'⚠️ ':'') + label + '</span>';
               out += '</div>';
             }
@@ -881,11 +959,11 @@
               var col = (CROP_FAMILIES[rExist[0].cropFamily] && CROP_FAMILIES[rExist[0].cropFamily].color) || '#999';
               bgColor = '#fff';
               borderLeft = '4px solid ' + col;
-              titleText = '畝' + ridge.no + '：' + rExist[0].cropName + '（栽培中）';
+              titleText = '畝' + ridge.no + '：' + escHtml(rExist[0].cropName) + '（栽培中）';
             } else if (rPlans.length > 0) {
               var col = (CROP_FAMILIES[rPlans[0].cropFamily] && CROP_FAMILIES[rPlans[0].cropFamily].color) || '#999';
               bgColor = col;
-              titleText = '畝' + ridge.no + '：' + rPlans[0].cropName + '（計画）';
+              titleText = '畝' + ridge.no + '：' + escHtml(rPlans[0].cropName) + '（計画）';
             }
 
             out += '<div style="flex:1;background:' + bgColor + ';border-radius:3px;border-left:' + borderLeft + ';border:' + (rPlans.length===0&&rExist.length===0?'1px solid #e5e7eb':'none') + ';border-left:' + borderLeft + '" title="' + titleText + '"></div>';
@@ -896,9 +974,9 @@
         // 凡例（その月の作物名）
         if (totalItems > 0) {
           var names = [];
-          monthExisting.forEach(function(e){ if(names.indexOf(e.cropName)<0) names.push('📌'+e.cropName); });
+          monthExisting.forEach(function(e){ var k='📌'+e.cropName; if(names.indexOf(k)<0) names.push(k); });
           monthPlans.forEach(function(p){ if(names.indexOf(p.cropName)<0) names.push(p.cropName); });
-          out += '<div style="font-size:9px;color:#6b7280;margin-top:5px;line-height:1.5;border-top:1px solid #f3f4f6;padding-top:4px">' + names.slice(0,4).join('・') + (names.length>4?'…':'') + '</div>';
+          out += '<div style="font-size:9px;color:#6b7280;margin-top:5px;line-height:1.5;border-top:1px solid #f3f4f6;padding-top:4px">' + names.slice(0,4).map(escHtml).join('・') + (names.length>4?'…':'') + '</div>';
         }
         out += '</div>'; // month card
       }
@@ -919,8 +997,8 @@
       // 数値欄が空・不正のとき（NaN）は既定値に戻す
       if (!Number.isFinite(f.from)) f.from = 0;
       if (!Number.isFinite(f.to)) f.to = 100;
-      if (f.from >= f.to) {
-        alert("区間は「開始 < 終了」にしてください（現在：北" + f.from + "% 〜 南" + f.to + "%）");
+      if (f.from < 0 || f.to > 100 || f.from >= f.to) {
+        alert("区間は 0〜100% で「開始 < 終了」にしてください（現在：北" + f.from + "% 〜 南" + f.to + "%）");
         return;
       }
       // 年度は植付日から自動算出（手入力ミスによる連作警告の誤作動を防ぐ）
@@ -1016,6 +1094,13 @@
       const f = Number(c.from), t = Number(c.to);
       if (!(f >= 0 && t <= 100 && f < t)) { alert('範囲は 0〜100% で「始まり < 終わり」にしてください（いま ' + c.from + '〜' + c.to + '%）'); return; }
       c.from = f; c.to = t;
+      // 一覧を出したあとに他の端末で同じ候補を登録していれば、二重に登録しない
+      if (appState.plantings.some(x => x.sourceJournalKey === c.key)) {
+        appState.importRows.splice(i, 1);
+        appState.importMsg = 'この候補は、すでに登録されていました（他の端末で登録済み）。一覧から外しました。';
+        render();
+        return;
+      }
       const p = plantingFromCandidate(c, 'p' + Date.now() + '_' + i);
       if (p.cropFamily === 'その他' && !confirm('「' + p.cropName + '」の科が「その他」です（連作の点検の対象外）。このまま登録しますか？')) return;
       askEndOverlaps(p.ridgeId, p.from, p.to, p.plantDate, null);
@@ -1046,28 +1131,92 @@
       }
     }
 
-    // ステータスを収穫済に変更（収穫日未設定なら今日を設定）。収穫時の一言コメントをメモ欄に追記
+    // ===== 収穫済・失敗（確かめてから変える。変えたあと少しの間「元に戻す」を出す） =====
+    // 収穫済：収穫日（今日／予定日／選んだ日）と一言メモを同じ画面で聞く。「やめる」なら何も変えない
     function markCompleted(id) {
-      const idx = appState.plantings.findIndex(p => p.id === id);
-      if (idx >= 0) {
-        appState.plantings[idx].status = 'completed';
-        if (!appState.plantings[idx].harvestDate) appState.plantings[idx].harvestDate = todayStr();
-        const comment = prompt('収穫について一言メモがあれば入力してください（空欄でOK）\n例：思ったより小ぶりだった、虫害少なめ、来年は株間を広げる 等');
-        if (comment && comment.trim()) {
-          const tag = '【収穫後】' + comment.trim();
-          appState.plantings[idx].notes = appState.plantings[idx].notes ? appState.plantings[idx].notes + '\n' + tag : tag;
-        }
-      }
+      const p = appState.plantings.find(x => x.id === id);
+      if (!p) return;
+      appState.harvestDialog = { id: id, date: todayStr(), note: '' };
+      render();
+    }
+    function confirmHarvest() {
+      const d = appState.harvestDialog;
+      if (!d) return;
+      const idx = appState.plantings.findIndex(x => x.id === d.id);
+      if (idx < 0) { appState.harvestDialog = null; render(); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) { alert('収穫日を入れてください'); return; }
+      const before = appState.plantings[idx];
+      if (before.plantDate && d.date < before.plantDate) { alert('収穫日が植付日（' + before.plantDate + '）より前になっています'); return; }
+      const next = Object.assign({}, before, { status: 'completed', harvestDate: d.date });
+      const note = (d.note || '').trim();
+      if (note) next.notes = before.notes ? before.notes + '\n【収穫後】' + note : '【収穫後】' + note;
+      appState.plantings = appState.plantings.map(x => x.id === d.id ? next : x);
+      appState.harvestDialog = null;
+      showUndo('「' + before.cropName + '」を収穫済にしました（' + d.date + '）', before);
+      autoSave();
+      render();
+    }
+    function cancelHarvest() { appState.harvestDialog = null; render(); }
+
+    function markFailed(id) {
+      const before = appState.plantings.find(x => x.id === id);
+      if (!before) return;
+      if (!confirm('「' + before.cropName + '」を「失敗」にしますか？\n（育たなかった・枯れたなど。連作の点検では、失敗した日まで畝を使ったものとして扱います）')) return;
+      appState.plantings = appState.plantings.map(x => x.id === id ? Object.assign({}, x, { status: 'failed' }) : x);
+      showUndo('「' + before.cropName + '」を失敗にしました', before);
       autoSave();
       render();
     }
 
-    // ステータスを失敗に変更
-    function markFailed(id) {
-      const idx = appState.plantings.findIndex(p => p.id === id);
-      if (idx >= 0) appState.plantings[idx].status = 'failed';
+    // 直前の変更を元に戻す（変える前の1件を覚えておく。10秒で消える）
+    let _undoTimer = null;
+    function showUndo(text, before) {
+      appState.undo = { text: text, before: JSON.parse(JSON.stringify(before)) };
+      clearTimeout(_undoTimer);
+      _undoTimer = setTimeout(() => { appState.undo = null; render(); }, 10000);
+    }
+    function doUndo() {
+      const u = appState.undo;
+      if (!u) return;
+      clearTimeout(_undoTimer);
+      appState.plantings = appState.plantings.map(x => x.id === u.before.id ? u.before : x);
+      appState.undo = null;
       autoSave();
       render();
+    }
+
+    // 収穫済の確認画面と「元に戻す」の帯（render の最後に足す）
+    function renderOverlays() {
+      let out = '';
+      const d = appState.harvestDialog;
+      const p = d && appState.plantings.find(x => x.id === d.id);
+      if (p) {
+        const rg = RIDGES.find(r => r.id === p.ridgeId);
+        const where = rg ? (rg.field === 1 ? '圃場1' : '圃場2') + ' 畝' + rg.no : '';
+        const btn = 'min-height:44px;padding:0 16px;border-radius:8px;font-size:15px;font-weight:bold;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#374151';
+        out += '<div style="position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this)cancelHarvest()">' +
+          '<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,0.3)">' +
+          '<h3 style="margin:0 0 4px;font-size:18px;font-weight:bold">✅ 収穫済にする</h3>' +
+          '<p style="margin:0 0 14px;color:#4b5563;font-size:15px">' + escHtml(where + '　' + p.cropName) + (p.variety ? '（' + escHtml(p.variety) + '）' : '') + '</p>' +
+          '<label class="label">収穫日（畝を使い終えた日）</label>' +
+          '<input id="hvDate" class="input" type="date" value="' + escHtml(d.date) + '" onchange="appState.harvestDialog.date=this.value" style="margin-bottom:8px">' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">' +
+            '<button style="' + btn + '" onclick="appState.harvestDialog.date=todayStr();document.getElementById(\'hvDate\').value=todayStr()">今日</button>' +
+            (p.harvestDate ? '<button style="' + btn + '" onclick="appState.harvestDialog.date=\'' + escHtml(p.harvestDate) + '\';document.getElementById(\'hvDate\').value=\'' + escHtml(p.harvestDate) + '\'">予定日（' + escHtml(p.harvestDate) + '）</button>' : '') +
+          '</div>' +
+          '<label class="label">一言メモ（なくてもよい）</label>' +
+          '<input class="input" type="text" value="' + escHtml(d.note) + '" placeholder="例：小ぶりだった・虫害少なめ・来年は株間を広げる" onchange="appState.harvestDialog.note=this.value" oninput="appState.harvestDialog.note=this.value" style="margin-bottom:18px">' +
+          '<div style="display:flex;gap:10px;justify-content:flex-end">' +
+            '<button style="' + btn + '" onclick="cancelHarvest()">やめる</button>' +
+            '<button style="' + btn + ';background:#16a34a;color:#fff;border-color:#16a34a" onclick="confirmHarvest()">収穫済にする</button>' +
+          '</div></div></div>';
+      }
+      if (appState.undo) {
+        out += '<div style="position:fixed;left:12px;right:12px;bottom:16px;margin:0 auto;max-width:560px;z-index:60;background:#1f2937;color:#fff;border-radius:10px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,0.3);font-size:15px">' +
+          '<span style="flex:1;min-width:0">' + escHtml(appState.undo.text) + '</span>' +
+          '<button onclick="doUndo()" style="min-height:44px;padding:0 16px;border-radius:8px;border:0;background:#fbbf24;color:#1f2937;font-weight:bold;font-size:15px;cursor:pointer;white-space:nowrap">元に戻す</button></div>';
+      }
+      return out;
     }
 
     // 作付け編集：入力タブへ切り替えてフォームまでスクロール
@@ -1139,18 +1288,33 @@
       reader.onload = (e) => {
         try {
           const data = JSON.parse(e.target.result);
-          const incoming = Array.isArray(data) ? data : (data.plantings || []);
+          const toArr = v => Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
+          const ridgeIds = new Set(RIDGES.map(r => r.id));
+          const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+          const isYM = s => typeof s === 'string' && /^\d{4}-\d{2}$/.test(s);
+          // 形の合わない記録は取り込まない（畝ID・ID・作物名・日付）。1件の誤りで画面が白くなるのを防ぐ
+          const validPlanting = p => p && typeof p === 'object' && p.id && ridgeIds.has(p.ridgeId) &&
+            typeof p.cropName === 'string' && p.cropName.trim() && isDate(p.plantDate) &&
+            (!p.harvestDate || isDate(p.harvestDate));
+          const validPlan = p => p && typeof p === 'object' && p.id && ridgeIds.has(p.ridgeId) &&
+            typeof p.cropName === 'string' && p.cropName.trim() &&
+            (!p.startMonth || isYM(p.startMonth)) && (!p.endMonth || isYM(p.endMonth));
+          const rawP = toArr(Array.isArray(data) ? data : data.plantings);
+          const rawPl = toArr(data.plans);
+          const incoming = rawP.filter(validPlanting);
+          const incomingPlans = rawPl.filter(validPlan);
+          const bad = (rawP.length - incoming.length) + (rawPl.length - incomingPlans.length);
           const existingIds = new Set(appState.plantings.map(p => p.id));
           const newItems = incoming.filter(p => !existingIds.has(p.id));
           appState.plantings = [...appState.plantings, ...newItems];
-          if (data.plans) {
-            const existingPlanIds = new Set(appState.plans.map(p => p.id));
-            const newPlans = data.plans.filter(p => !existingPlanIds.has(p.id));
-            appState.plans = [...appState.plans, ...newPlans];
-          }
+          const existingPlanIds = new Set(appState.plans.map(p => p.id));
+          const newPlans = incomingPlans.filter(p => !existingPlanIds.has(p.id));
+          appState.plans = [...appState.plans, ...newPlans];
+          sanitizeRecords();
           normalizeFamilies();
           autoSave();
-          alert(`読み込み完了：作付け${newItems.length}件を追加しました（重複スキップ${incoming.length - newItems.length}件）`);
+          alert(`読み込み完了：作付け${newItems.length}件・計画${newPlans.length}件を追加しました（重複スキップ${(incoming.length - newItems.length) + (incomingPlans.length - newPlans.length)}件）` +
+            (bad ? `\n\n形の合わない記録 ${bad} 件は取り込みませんでした（畝・作物名・日付の誤りなど）。` : ''));
           render();
         } catch (err) {
           alert('ファイル形式が不正です。');
@@ -1301,7 +1465,7 @@
                   const width = p.to - p.from;
                   const showLabel = width >= 25;
                   barContent += `<div title="${cropTip(p)}" style="position:absolute;left:${p.from}%;width:${width}%;height:100%;background:${col};display:flex;align-items:center;justify-content:center;overflow:hidden;border-right:2px solid rgba(255,255,255,0.5)">
-                    ${showLabel ? `<span style="font-size:11px;font-weight:bold;color:white;text-shadow:0 1px 2px rgba(0,0,0,0.5);white-space:nowrap;padding:0 2px;overflow:hidden">${p.cropName}</span>` : ''}
+                    ${showLabel ? `<span style="font-size:11px;font-weight:bold;color:white;text-shadow:0 1px 2px rgba(0,0,0,0.5);white-space:nowrap;padding:0 2px;overflow:hidden">${escHtml(p.cropName)}</span>` : ''}
                   </div>`;
                 });
               }
@@ -1311,7 +1475,7 @@
                 const col = (CROP_FAMILIES[p.cropFamily] && CROP_FAMILIES[p.cropFamily].color) || '#999';
                 return `<span style="display:inline-flex;align-items:center;gap:4px;background:#f3f4f6;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:bold">
                   <span style="width:8px;height:8px;background:${col};border-radius:2px;display:inline-block;flex-shrink:0"></span>
-                  ${p.cropName}${p.variety ? ' <span style="font-weight:normal;color:#9ca3af">'+p.variety+'</span>' : ''}
+                  ${escHtml(p.cropName)}${p.variety ? ' <span style="font-weight:normal;color:#9ca3af">'+escHtml(p.variety)+'</span>' : ''}
                 </span>`;
               }).join('');
 
@@ -1429,16 +1593,16 @@
                 </div>
                 <div>
                   <label class="label">作物名 *</label>
-                  <input class="input" type="text" list="cropNameList" value="${appState.form.cropName}" onchange="appState.form.cropName=this.value;appState.form.cropFamily=findFamily(this.value);render()" placeholder="トマト"/>
+                  <input class="input" type="text" list="cropNameList" value="${escHtml(appState.form.cropName)}" onchange="appState.form.cropName=this.value;appState.form.cropFamily=findFamily(this.value);render()" placeholder="トマト"/>
                   <datalist id="cropNameList">${[...new Set(Object.values(CROP_FAMILIES).flatMap(f=>f.crops))].map(c=>`<option value="${c}">`).join('')}</datalist>
                 </div>
                 <div>
                   <label class="label">品種</label>
-                  <input class="input" type="text" value="${appState.form.variety||''}" onchange="appState.form.variety=this.value" placeholder="例：桃太郎・春まき用など"/>
+                  <input class="input" type="text" value="${escHtml(appState.form.variety||'')}" onchange="appState.form.variety=this.value" placeholder="例：桃太郎・春まき用など"/>
                 </div>
                 <div>
                   <label class="label">株数・本数</label>
-                  <input class="input" type="number" min="0" value="${appState.form.count||''}" onchange="appState.form.count=this.value" placeholder="例：20"/>
+                  <input class="input" type="number" min="0" value="${escHtml(appState.form.count||'')}" onchange="appState.form.count=this.value" placeholder="例：20"/>
                 </div>
                 <div>
                   <label class="label">作物科目</label>
@@ -1481,7 +1645,7 @@
                 </div>
                 <div class="sm:col-span-2">
                   <label class="label">メモ（品種・施肥・気づきなど自由記入）</label>
-                  <textarea class="input" rows="3" style="resize:vertical" onchange="appState.form.notes=this.value" placeholder="例：桃太郎・苦土石灰を追加・虫食い注意…">${appState.form.notes||''}</textarea>
+                  <textarea class="input" rows="3" style="resize:vertical" onchange="appState.form.notes=this.value" placeholder="例：桃太郎・苦土石灰を追加・虫食い注意…">${escHtml(appState.form.notes||'')}</textarea>
                 </div>
               </div>
               <div class="flex gap-3 mt-4">
@@ -1521,8 +1685,8 @@
                         <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">
                           <div style="width:14px;height:36px;background:${col};border-radius:4px;flex-shrink:0"></div>
                           <div>
-                            <div style="font-weight:bold;font-size:14px">${p.cropName} <span style="font-size:11px;font-weight:normal;color:#888">${p.cropFamily}</span></div>
-                            <div style="font-size:12px;color:#475569;margin-top:1px">${p.variety ? '🌿 品種：' + p.variety : ''}${p.variety && p.count ? '　' : ''}${p.count ? '🌱 ' + p.count + '株' : ''}</div>
+                            <div style="font-weight:bold;font-size:14px">${escHtml(p.cropName)} <span style="font-size:11px;font-weight:normal;color:#888">${escHtml(p.cropFamily)}</span></div>
+                            <div style="font-size:12px;color:#475569;margin-top:1px">${p.variety ? '🌿 品種：' + escHtml(p.variety) : ''}${p.variety && p.count ? '　' : ''}${p.count ? '🌱 ' + p.count + '株' : ''}</div>
                             <div style="font-size:12px;color:#64748b;margin-top:2px">🗓️ ${p.plantDate}${p.harvestDate ? ' 〜 ' + p.harvestDate : ''}</div>
                             <div style="margin-top:4px">
                               <div style="display:flex;align-items:center;gap:6px">
@@ -1534,17 +1698,17 @@
                                 <span style="font-size:11px;color:#475569;white-space:nowrap;font-weight:bold">${p.from}〜${p.to}%（${p.to - p.from}%使用）</span>
                               </div>
                             </div>
-                            ${p.notes ? `<div style="font-size:12px;color:#78716c;margin-top:3px;background:#fafaf9;border-left:3px solid #d6d3d1;padding:2px 6px;border-radius:2px">📝 ${p.notes}</div>` : ''}
+                            ${p.notes ? `<div style="font-size:12px;color:#78716c;margin-top:3px;background:#fafaf9;border-left:3px solid #d6d3d1;padding:2px 6px;border-radius:2px">📝 ${escHtml(p.notes)}</div>` : ''}
                           </div>
                           <span style="padding:3px 8px;border-radius:10px;font-size:11px;font-weight:bold;${statusStyle}">${statusLabel}</span>
                         </div>
-                        <div style="display:flex;gap:6px;flex-shrink:0">
+                        <div style="display:flex;gap:10px;flex-shrink:0;flex-wrap:wrap">
                           ${p.status === 'active' || p.status === 'planned' ? `
-                            <button onclick="markCompleted('${p.id}')" style="background:#d1fae5;color:#065f46;border:none;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;font-weight:bold">✅ 収穫済</button>
-                            <button onclick="markFailed('${p.id}')" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;font-weight:bold">❌ 失敗</button>
+                            <button onclick="markCompleted('${p.id}')" style="background:#d1fae5;color:#065f46;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold">✅ 収穫済</button>
+                            <button onclick="markFailed('${p.id}')" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold">❌ 失敗</button>
                           ` : ''}
-                          <button onclick="editPlanting('${p.id}')" style="background:#dbeafe;color:#1e40af;border:none;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;font-weight:bold">✏️ 編集</button>
-                          <button onclick="deleteData('${p.id}')" style="background:#fee2e2;color:#991b1b;border:none;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer;font-weight:bold">🗑️ 削除</button>
+                          <button onclick="editPlanting('${p.id}')" style="background:#dbeafe;color:#1e40af;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold">✏️ 編集</button>
+                          <button onclick="deleteData('${p.id}')" style="background:#fee2e2;color:#991b1b;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold;margin-left:8px">🗑️ 削除</button>
                         </div>
                       </div>`;
                     });
@@ -1610,8 +1774,8 @@
                       <tbody>
                         ${entry.hist.map(p => `
                         <tr style="border-bottom:1px solid #e5e7eb">
-                          <td style="padding:10px 8px"><span style="background:${(CROP_FAMILIES[p.cropFamily]&&CROP_FAMILIES[p.cropFamily].color)||'#999'};color:white;padding:4px 8px;border-radius:4px;font-weight:bold;font-size:12px">${p.cropName}</span></td>
-                          <td style="padding:10px 8px;color:#666">${p.cropFamily}</td>
+                          <td style="padding:10px 8px"><span style="background:${(CROP_FAMILIES[p.cropFamily]&&CROP_FAMILIES[p.cropFamily].color)||'#999'};color:white;padding:4px 8px;border-radius:4px;font-weight:bold;font-size:12px">${escHtml(p.cropName)}</span></td>
+                          <td style="padding:10px 8px;color:#666">${escHtml(p.cropFamily)}</td>
                           <td style="padding:10px 8px;min-width:130px">
                             <div style="position:relative;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden">
                               <div style="position:absolute;left:${p.from}%;width:${p.to - p.from}%;height:100%;background:${(CROP_FAMILIES[p.cropFamily]&&CROP_FAMILIES[p.cropFamily].color)||'#999'};opacity:0.85"></div>
@@ -1627,10 +1791,10 @@
                           </td>
                           <td style="padding:10px 8px;text-align:center;white-space:nowrap">
                             ${p.status === 'active' || p.status === 'planned' ? `
-                            <button onclick="markCompleted('${p.id}')" style="background:#d1fae5;color:#065f46;border:none;padding:4px 10px;border-radius:4px;font-size:12px;cursor:pointer;font-weight:bold;margin-right:4px">✅ 収穫済</button>
+                            <button onclick="markCompleted('${p.id}')" style="background:#d1fae5;color:#065f46;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold;margin-right:8px">✅ 収穫済</button>
                             ` : ''}
-                            <button onclick="editPlanting('${p.id}')" style="background:#3b82f6;color:white;border:none;padding:4px 10px;border-radius:4px;font-size:12px;cursor:pointer;margin-right:4px">編集</button>
-                            <button onclick="deleteData('${p.id}')" style="background:#ef4444;color:white;border:none;padding:4px 10px;border-radius:4px;font-size:12px;cursor:pointer">削除</button>
+                            <button onclick="editPlanting('${p.id}')" style="background:#3b82f6;color:white;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold;margin-right:8px">編集</button>
+                            <button onclick="deleteData('${p.id}')" style="background:#ef4444;color:white;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:bold;margin-left:8px">削除</button>
                           </td>
                         </tr>
                         `).join('')}
@@ -1658,12 +1822,12 @@
             ` : warnings.map(w => `
             <div class="bg-white rounded-lg shadow p-4 ${w.severity==='critical'?'warning-critical':'warning-alert'}">
               <div class="flex justify-between items-start mb-2">
-                <h3 class="font-bold text-lg">${w.fieldName} 畝${w.ridgeNo} - ${w.cropName}（${w.cropFamily}）</h3>
+                <h3 class="font-bold text-lg">${w.fieldName} 畝${w.ridgeNo} - ${escHtml(w.cropName)}（${escHtml(w.cropFamily)}）</h3>
                 <span class="text-xs font-bold px-2 py-1 rounded ${w.severity==='critical'?'bg-red-200 text-red-700':'bg-yellow-200 text-yellow-700'}">
                   ${w.severity==='critical'?'🚨 緊急':'⚠️ 警告'}
                 </span>
               </div>
-              <p class="text-sm mb-2">${w.message}</p>
+              <p class="text-sm mb-2">${escHtml(w.message)}</p>
               <div style="background:#f9fafb;padding:12px;border-radius:8px;font-size:12px">
                 <p class="font-bold mb-1">💡 推奨対策：</p>
                 <ul style="list-style:disc;padding-left:20px;color:#666">
@@ -1722,7 +1886,7 @@
               ${planFormWarnings.map(w=>`
               <div class="flex items-start gap-2 p-3 rounded-lg ${w.severity==='critical'?'bg-red-100 border border-red-400':'bg-yellow-100 border border-yellow-400'}">
                 <span class="text-lg">${w.severity==='critical'?'🚨':'⚠️'}</span>
-                <span class="text-sm font-semibold ${w.severity==='critical'?'text-red-700':'text-yellow-700'}">${w.message}</span>
+                <span class="text-sm font-semibold ${w.severity==='critical'?'text-red-700':'text-yellow-700'}">${escHtml(w.message)}</span>
               </div>`).join('')}
             </div>` : ''}
 
@@ -1735,7 +1899,7 @@
               </div>
               <div>
                 <label class="label">作物名 *</label>
-                <input class="input" type="text" value="${appState.planForm.cropName}" oninput="appState.planForm.cropName=this.value;const fam=findFamily(this.value);appState.planForm.cropFamily=fam;document.getElementById('planCropFamily').value=fam;document.getElementById('planColorPreview').style.background=CROP_FAMILIES[fam]?.color||'#999'" placeholder="トマト"/>
+                <input class="input" type="text" value="${escHtml(appState.planForm.cropName)}" oninput="appState.planForm.cropName=this.value;const fam=findFamily(this.value);appState.planForm.cropFamily=fam;document.getElementById('planCropFamily').value=fam;document.getElementById('planColorPreview').style.background=CROP_FAMILIES[fam]?.color||'#999'" placeholder="トマト"/>
               </div>
               <div>
                 <label class="label">作物科目</label>
@@ -1763,7 +1927,7 @@
               </div>
               <div class="sm:col-span-2">
                 <label class="label">備考</label>
-                <input class="input" type="text" value="${appState.planForm.notes}" onchange="appState.planForm.notes=this.value" placeholder="品種・数量など"/>
+                <input class="input" type="text" value="${escHtml(appState.planForm.notes)}" onchange="appState.planForm.notes=this.value" placeholder="品種・数量など"/>
               </div>
             </div>
             <div class="flex gap-3 mt-4">
@@ -1825,20 +1989,20 @@
                       ${existing.map(e=>`
                       <div style="background:#e0f2fe;border:2px solid #38bdf8;border-radius:8px;padding:8px 12px;font-size:12px">
                         <div style="font-size:10px;color:#0369a1;font-weight:bold;margin-bottom:2px">📌 栽培中（実績）</div>
-                        <div style="font-weight:bold;color:#1e40af">${e.cropName}</div>
+                        <div style="font-weight:bold;color:#1e40af">${escHtml(e.cropName)}</div>
                         <div style="font-size:11px;color:#555">${e.plantDate}〜${e.harvestDate||'収穫未定'}</div>
-                        <div style="font-size:10px;margin-top:2px"><span style="background:${CROP_FAMILIES[e.cropFamily]?.color||'#999'};color:white;padding:1px 5px;border-radius:3px">${e.cropFamily}</span> 区間:${e.from}〜${e.to}%</div>
+                        <div style="font-size:10px;margin-top:2px"><span style="background:${CROP_FAMILIES[e.cropFamily]?.color||'#999'};color:white;padding:1px 5px;border-radius:3px">${escHtml(e.cropFamily)}</span> 区間:${e.from}〜${e.to}%</div>
                       </div>`).join('')}
                       ${ridgePlans.map(p=>{
                         const warns = checkPlanRotation(p);
                         return `
                         <div style="background:${warns.length>0?'#fff1f2':'#f0fdf4'};border:2px solid ${warns.length>0?'#fda4af':'#86efac'};border-radius:8px;padding:8px 12px;font-size:12px;position:relative">
                           <div style="font-size:10px;color:${warns.length>0?'#e11d48':'#16a34a'};font-weight:bold;margin-bottom:2px">${warns.length>0?'⚠️ 計画（警告あり）':'✅ 計画'}</div>
-                          <div style="font-weight:bold;color:#1f2937">${p.cropName}</div>
+                          <div style="font-weight:bold;color:#1f2937">${escHtml(p.cropName)}</div>
                           <div style="font-size:11px;color:#555">${p.startMonth}〜${p.endMonth}</div>
-                          <div style="font-size:10px;margin-top:2px"><span style="background:${CROP_FAMILIES[p.cropFamily]?.color||'#999'};color:white;padding:1px 5px;border-radius:3px">${p.cropFamily}</span> 区間:${p.from}〜${p.to}%</div>
-                          ${p.notes?`<div style="font-size:10px;color:#666;margin-top:3px">📝 ${p.notes}</div>`:''}
-                          ${warns.map(w=>`<div style="font-size:10px;color:${w.severity==='critical'?'#dc2626':'#d97706'};margin-top:3px">${w.severity==='critical'?'🚨':'⚠️'} ${w.message}</div>`).join('')}
+                          <div style="font-size:10px;margin-top:2px"><span style="background:${CROP_FAMILIES[p.cropFamily]?.color||'#999'};color:white;padding:1px 5px;border-radius:3px">${escHtml(p.cropFamily)}</span> 区間:${p.from}〜${p.to}%</div>
+                          ${p.notes?`<div style="font-size:10px;color:#666;margin-top:3px">📝 ${escHtml(p.notes)}</div>`:''}
+                          ${warns.map(w=>`<div style="font-size:10px;color:${w.severity==='critical'?'#dc2626':'#d97706'};margin-top:3px">${w.severity==='critical'?'🚨':'⚠️'} ${escHtml(w.message)}</div>`).join('')}
                           <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap" class="no-print">
                             <button onclick="convertPlanToPlanting('${p.id}')" style="background:#16a34a;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">🌱 実績へ</button>
                             <button onclick="appState.showPlanForm=true;appState.planEditId='${p.id}';appState.planForm={...appState.plans.find(x=>x.id==='${p.id}')};render()" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button>
@@ -1881,13 +2045,13 @@
                 const warns = checkPlanRotation(p);
                 const rowBg = warns.length>0 ? '#fff5f5' : bg;
                 return `<tr style="border-bottom:1px solid #e5e7eb;background:${rowBg}">
-                  <td style="${tdStyle}"><span style="background:${CROP_FAMILIES[p.cropFamily]?.color||'#999'};color:white;padding:3px 8px;border-radius:4px;font-weight:bold">${p.cropName}</span></td>
-                  <td style="${tdStyle};color:#555">${p.cropFamily}</td>
+                  <td style="${tdStyle}"><span style="background:${CROP_FAMILIES[p.cropFamily]?.color||'#999'};color:white;padding:3px 8px;border-radius:4px;font-weight:bold">${escHtml(p.cropName)}</span></td>
+                  <td style="${tdStyle};color:#555">${escHtml(p.cropFamily)}</td>
                   <td style="${tdStyle};color:#555">${p.startMonth}</td>
                   <td style="${tdStyle};color:#555">${p.endMonth}</td>
                   <td style="${tdStyle};color:#555;text-align:center">${p.from}〜${p.to}%</td>
                   <td style="${tdStyle};text-align:center">${warns.length===0?'<span style="color:#16a34a;font-weight:bold;font-size:14px">✅</span>':warns.map(w=>`<div style="font-size:10px;color:${w.severity==='critical'?'#dc2626':'#d97706'}">${w.severity==='critical'?'🚨':'⚠️'}</div>`).join('')}</td>
-                  <td style="${tdStyle};color:#666;font-size:11px">${p.notes||'—'}</td>
+                  <td style="${tdStyle};color:#666;font-size:11px">${escHtml(p.notes||'—')}</td>
                   <td style="${tdStyle}" class="no-print"><div style="display:flex;gap:4px;flex-wrap:wrap">
                     <button onclick="convertPlanToPlanting('${p.id}')" style="background:#16a34a;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">🌱 実績へ</button>
                     <button onclick="appState.showPlanForm=true;appState.planEditId='${p.id}';appState.planForm={...appState.plans.find(x=>x.id==='${p.id}')};render()" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button>
@@ -1949,12 +2113,12 @@
                           const rowBg = warns.length>0 ? '#fff5f5' : i%2===0?'#f9fafb':'white';
                           return `<tr style="border-bottom:1px solid #e5e7eb;background:${rowBg}">
                             <td style="${tdStyle};font-weight:bold">${field.name} 畝${ridge.no}</td>
-                            <td style="${tdStyle}"><span style="background:${CROP_FAMILIES[p.cropFamily]?.color||'#999'};color:white;padding:3px 8px;border-radius:4px;font-weight:bold">${p.cropName}</span></td>
-                            <td style="${tdStyle};color:#555">${p.cropFamily}</td>
+                            <td style="${tdStyle}"><span style="background:${CROP_FAMILIES[p.cropFamily]?.color||'#999'};color:white;padding:3px 8px;border-radius:4px;font-weight:bold">${escHtml(p.cropName)}</span></td>
+                            <td style="${tdStyle};color:#555">${escHtml(p.cropFamily)}</td>
                             <td style="${tdStyle};color:#555">${p.endMonth}</td>
                             <td style="${tdStyle};color:#555;text-align:center">${p.from}〜${p.to}%</td>
                             <td style="${tdStyle};text-align:center">${warns.length===0?'<span style="color:#16a34a;font-weight:bold;font-size:14px">✅</span>':warns.map(w=>`<div style="font-size:10px;color:${w.severity==='critical'?'#dc2626':'#d97706'}">${w.severity==='critical'?'🚨':'⚠️'}</div>`).join('')}</td>
-                            <td style="${tdStyle};color:#666;font-size:11px">${p.notes||'—'}</td>
+                            <td style="${tdStyle};color:#666;font-size:11px">${escHtml(p.notes||'—')}</td>
                             <td style="${tdStyle}" class="no-print"><div style="display:flex;gap:4px;flex-wrap:wrap">
                               <button onclick="convertPlanToPlanting('${p.id}')" style="background:#16a34a;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">🌱 実績へ</button>
                               <button onclick="appState.showPlanForm=true;appState.planEditId='${p.id}';appState.planForm={...appState.plans.find(x=>x.id==='${p.id}')};render()" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button>
@@ -2027,7 +2191,7 @@
                       ${hist.map(p=>{
                         const startDate = p.plantDate ? p.plantDate.substring(5) : '?';
                         const endDate = p.harvestDate ? p.harvestDate.substring(5) : '現在';
-                        return `<div style="background:${(CROP_FAMILIES[p.cropFamily]&&CROP_FAMILIES[p.cropFamily].color)||'#999'};color:white;padding:10px;border-radius:6px;font-size:11px;font-weight:bold;text-align:center;line-height:1.5;box-shadow:0 2px 4px rgba(0,0,0,0.1)"><div style="font-size:10px;opacity:0.9;margin-bottom:4px">${startDate}〜${endDate}</div><div style="font-size:12px">${p.cropName}</div></div>`;
+                        return `<div style="background:${(CROP_FAMILIES[p.cropFamily]&&CROP_FAMILIES[p.cropFamily].color)||'#999'};color:white;padding:10px;border-radius:6px;font-size:11px;font-weight:bold;text-align:center;line-height:1.5;box-shadow:0 2px 4px rgba(0,0,0,0.1)"><div style="font-size:10px;opacity:0.9;margin-bottom:4px">${startDate}〜${endDate}</div><div style="font-size:12px">${escHtml(p.cropName)}</div></div>`;
                       }).join('')}
                     </div>`}
                   </div>
@@ -2095,6 +2259,7 @@
       }
 
       html += `</div></div>`;
+      html += renderOverlays();
       app.innerHTML = html;
     }
 
