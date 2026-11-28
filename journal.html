@@ -10,7 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="farm-common.js"></script>
+<script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
 <style>
 :root{
   /* 若葉から起こした配色 */
@@ -413,8 +413,8 @@ const CONFIG = {
   farmDataNode:"farmData",
 
   fields: [
-    { id:"F1", label:"北側（第1圃場）", short:"北側", rows:6, reverse:true },
-    { id:"F2", label:"南側（第2圃場）", short:"南側", rows:6, reverse:true }
+    { id:"F1", label:"北側（圃場1）", short:"北側", rows:6, reverse:true },
+    { id:"F2", label:"南側（圃場2）", short:"南側", rows:6, reverse:true }
   ],
 
   // 畑の現場入力（field/core.js の TAGS）と同じ言葉。2026-11-27 に 元肥・防虫ネット・間引き・支柱立て・草刈り を追加
@@ -510,11 +510,11 @@ function uneNo(f, n){ return f.reverse ? (f.rows - n + 1) : n; }
 function fieldOf(id){ return CONFIG.fields.find(f=>f.id === id.split("R")[0]); }
 function bedLabel(id){
   const f = fieldOf(id); if(!f) return id;
-  return `${f.label} 第${uneNo(f, +id.split("R")[1])}畝`;
+  return `${f.short} 畝${uneNo(f, +id.split("R")[1])}`;   // 呼び方は全画面で「北側 畝1」
 }
 function bedShort(id){
   const f = fieldOf(id); if(!f) return id;
-  return `${f.short} 第${uneNo(f, +id.split("R")[1])}畝`;
+  return `${f.short} 畝${uneNo(f, +id.split("R")[1])}`;
 }
 
 function buildPlotmap(){
@@ -534,7 +534,7 @@ function buildPlotmap(){
       const r = document.createElement("div");
       r.className = "row"; r.dataset.bed = id;
       r.innerHTML = `<span class="bar"></span>
-        <span class="une">第${uneNo(f,i)}畝</span>
+        <span class="une">畝${uneNo(f,i)}</span>
         <span class="crop" data-crop="${id}"></span>`;
       r.addEventListener("click", ()=>{
         if(state.beds.has(id)){ state.beds.delete(id); r.classList.remove("on"); }

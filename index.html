@@ -7,7 +7,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="farm-common.js"></script>
+<script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
 <!-- 農園の入口：作付け（本体）・日誌・農薬管理を読むだけで集め、「やること」と今の畑を1画面に出す。
      書き込むのは何もない（タブレット用の作付けファイルを作るボタンだけ、端末にファイルを保存する）。
      判定は共通の決まり farm-common.js を使う（本体・日誌・農薬管理と同じ数え方）。
@@ -44,6 +44,8 @@ button,.btn{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10p
 .hero .msg .big{background:var(--sun);color:#fff;border-radius:999px;min-width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;padding:0 10px}
 .hero .msg.done .big{background:var(--leaf)}
 .who{display:block;text-align:right;margin:32px 2px 8px}
+.tbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.tbtns .btn{min-height:44px}
 .sprgo{display:block;padding:10px 4px;color:var(--ink);text-decoration:none;font-weight:700;min-height:44px}
 
 h2{font-size:19px;margin:24px 2px 10px;display:flex;align-items:center;gap:8px}
@@ -150,13 +152,18 @@ h2 .note{font-size:13px;color:var(--ink2);font-weight:400}
       <div id="backups" style="display:contents"></div>
       <div class="lamp tablet" id="tablet-card">
         <div class="dot"></div>
-        <div><div class="lt">📱 タブレット用の作付けファイル</div><div class="ls" id="tablet-info"></div></div>
-        <button class="btn go" id="make-tablet">作る</button>
+        <div><div class="lt">📱 タブレット用ファイル</div><div class="ls" id="tablet-info"></div>
+          <div class="ls" id="tablet-inst">作業指示書：入れない（「指示書を選ぶ」で一緒に入れられます）</div></div>
+        <div class="tbtns">
+          <button class="btn sub" id="pick-inst">指示書を選ぶ</button>
+          <button class="btn go" id="make-tablet">作る</button>
+          <input type="file" id="inst-file" accept="application/json,.json" hidden>
+        </div>
       </div>
     </div>
     <details class="help"><summary>くわしい説明</summary>
       <p>自動バックアップは、各ページを開いた日に1日1回、30日分がクラウドに残ります。</p>
-      <p>タブレット用のファイルは、USB でタブレットの「ダウンロード」へ入れ、畑の現場入力の「作付けファイルを読み込む」で読み込みます（作物名と候補が新しくなります）。</p>
+      <p>タブレット用のファイルは1つにまとまっています：作付け（畝の作物名と候補）、手持ちの農薬、散布後まだ収穫できない作物、それに「指示書を選ぶ」で選んだ作業指示書。USB でタブレットの「ダウンロード」へ入れ、畑の現場入力の「ファイルを読み込む」で読み込みます。</p>
       <p>日誌の書き出しは、日誌の「写真つきで書き出す」でファイルにし、ドライブの「農園日誌バックアップ」に置きます（相談のときに Claude が読みます）。</p>
       <p>作業指示書・相談メモ・畑の現場入力は、パソコンの「農園アプリ」フォルダで扱います（このページには出ません）。</p>
     </details>
@@ -186,6 +193,8 @@ var localDay = function (iso) { var t = String(iso); return t.length > 10 ? new 
 var daysAgo = function (iso) { return iso ? Math.floor((new Date(today) - new Date(localDay(iso))) / 86400000) : null; };
 var agoText = function (iso) { var d = daysAgo(iso); return d == null ? "なし" : localDay(iso) + "（" + (d <= 0 ? "今日" : d + "日前") + "）"; };
 var counts = { todo: [], tablet: 0, ready: 0 };   // 空の挨拶に出す「やること」（名前と件数）
+var pest = {};          // 農薬管理の記録（users/{uid}/pesticide。読むだけ）
+var tabletInst = null;  // タブレット用ファイルに一緒に入れる作業指示書
 
 (function () {
   var d = new Date(), m = d.getMonth() + 1, h = d.getHours();
@@ -229,10 +238,12 @@ function renderHero() {
       }).join("") + "</div>"
     : '<div class="msg done"><span class="big">✓</span>やることはありません。畑を楽しみましょう 🌞</div>';
 }
-function renderTodo(fd, journal, ignored) {
+function renderTodo(fd, journal, ignored, pd) {
   var plantings = (fd && fd.plantings) || [];
   var imp = FC.importCandidates(journal, plantings, ignored);
   var spr = sprayTodo(journal);
+  // 散布後、収穫前日数がたっていない作物（判定は共通の決まり FarmCommon.noHarvest。農薬管理・タブレットと同じ）
+  var nh = FC.noHarvest((pd && pd.sprays) || {}, plantings, today);
   $("#todo").innerHTML =
     card("tile-imp", "🌱", "取り込み待ち", imp.length, imp.map(function (c) {
       return "<b>" + esc(FC.bedName(c.ridgeId)) + "</b> " + c.from + "〜" + c.to + "%　" + esc(c.kind) + " " + esc(c.cropName || "（作物名なし）") +
@@ -242,7 +253,11 @@ function renderTodo(fd, journal, ignored) {
       // 1件ずつ、その日誌の散布日・畝が入った農薬管理を開く（記録すると日誌の印は自動で外れる）
       return '<a class="sprgo" href="pesticide.html#j=' + encodeURIComponent(e.ym + "/" + e.id) + '">' +
         esc(e.date) + "　" + esc(e.title || "") + "　→ 記入する</a>";
-    }), "", "", "未記入はありません", "防除の散布記録がまだ");
+    }), "", "", "未記入はありません", "防除の散布記録がまだ") +
+    card("tile-nh", "🚫", "まだ収穫できない作物", nh.length, nh.map(function (x) {
+      return "<b>" + esc(FC.bedName(x.ridgeId)) + "</b> " + esc(x.cropName || "") + "<small>" + esc(x.until) + " から収穫できます（あと" +
+        Math.round((new Date(x.until) - new Date(today)) / 86400000) + "日）・" + esc(x.name) + " " + esc(x.sprayed) + "散布</small>";
+    }), "pesticide.html", "農薬管理でくわしく見る", "収穫を止める作物はありません", "散布後の日数がまだたっていません");
   if (spr.length) $("#todo").lastElementChild.insertAdjacentHTML("beforeend",
     '<div class="body" style="padding-top:0"><small>押すと、その日の散布日・畝が入った農薬管理が開きます。記録すると日誌の印は自動で外れます。</small></div>');
   counts.todo = [
@@ -280,12 +295,12 @@ function renderTablet(fd) {
 function renderField(fd) {
   var plantings = (fd && fd.plantings) || [];
   var html = "", empty = [];
-  [["F1", "北側（第1圃場）", "北"], ["F2", "南側（第2圃場）", "南"]].forEach(function (f) {
+  [["F1", "北側（圃場1）", "北側"], ["F2", "南側（圃場2）", "南側"]].forEach(function (f) {
     html += '<div class="farm"><div class="fhead"><span>◀ 西</span><b>' + f[1] + '</b><span>東 ▶</span></div><div class="beds">';
     for (var r = 1; r <= 6; r++) {   // 西→東：畝6（R1）… 畝1（R6）
       var id = f[0] + "R" + r;
       var crops = FC.cropsOn(plantings, id, today).map(FC.shortCrop).filter(function (x, i, a) { return a.indexOf(x) === i; });
-      if (!crops.length) empty.push(f[2] + "畝" + (7 - r));
+      if (!crops.length) empty.push(FC.bedName(id));   // 呼び方は全画面で「北側 畝1」
       html += '<div class="bed' + (crops.length ? "" : " empty") + '"><b>畝' + (7 - r) + "</b>" + (crops.length ? crops.map(esc).join("<br>") : "空き") + "</div>";
     }
     html += "</div></div>";
@@ -294,10 +309,49 @@ function renderField(fd) {
   $("#field-note").textContent = "（" + today + "）" + (empty.length ? "空き：" + empty.join("・") : "空きなし");
 }
 
-/* ---------- タブレット用の作付けファイル（本体の「エクスポート」と同じ形） ---------- */
+/* ---------- タブレット用ファイル（本体の「エクスポート」と同じ形に、農薬と作業指示書を足した1つのファイル） ----------
+   app:"farm-tablet"。plantings/plans/exportDate は本体のエクスポートと同じなので、以前の読み方でも作付けは読める。
+   pesticide：手持ちの農薬（現場で防除の農薬を選ぶため）と、散布後まだ収穫できない作物。instruction：作業指示書（任意） */
+var unitGuess = function (p) { return /乳剤|液剤|フロアブル|スプレー|展着剤|油剤/.test((p.name || "") + (p.type || "")) ? "ml" : "g"; };
+function pesticideForTablet() {
+  var ownedIds = Object.keys(pest.owned || {}).filter(function (k) { return pest.owned[k]; });
+  var nh = FC.noHarvest(pest.sprays || {}, (farm && farm.plantings) || [], today).map(function (x) {
+    return { ridgeId: x.ridgeId, cropName: x.cropName, until: x.until, name: x.name, sprayed: x.sprayed };
+  });
+  if (!ownedIds.length) return Promise.resolve({ asOf: today, owned: [], noHarvest: nh });
+  return fetch("./pesticide-data.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (d) {
+    var by = {}; (d.products || []).forEach(function (p) { by[p.regNo] = p; });
+    var owned = ownedIds.filter(function (k) { return by[k]; }).map(function (k) {
+      var p = by[k];
+      return { regNo: k, name: p.name, unit: (pest.units && pest.units[k]) || unitGuess(p), spreader: /展着剤/.test(p.type || "") };
+    }).sort(function (a, b) { return a.name.localeCompare(b.name, "ja"); });
+    return { asOf: today, owned: owned, noHarvest: nh };
+  }).catch(function () { return { asOf: today, owned: [], noHarvest: nh }; });
+}
+function pickInstruction(file) {
+  var r = new FileReader();
+  r.onload = function () {
+    var obj = null;
+    try { obj = JSON.parse(r.result); } catch (e) {}
+    if (!obj || obj.app !== "farm-instruction" || !Array.isArray(obj.sections)) {
+      tabletInst = null; $("#tablet-inst").textContent = "作業指示書として読めませんでした（作業指示書_….json を選んでください）"; return;
+    }
+    tabletInst = obj;
+    $("#tablet-inst").innerHTML = "作業指示書：<b>" + esc(obj.title || "作業指示書") + "</b> を一緒に入れます";
+  };
+  r.readAsText(file);
+}
 function makeTabletFile() {
   if (!farm) return;
-  var data = { exportDate: new Date().toISOString(), plantings: farm.plantings || [], plans: farm.plans || [] };
+  $("#make-tablet").disabled = true;
+  pesticideForTablet().then(function (pz) {
+    var data = { app: "farm-tablet", version: 1, exportDate: new Date().toISOString(),
+      plantings: farm.plantings || [], plans: farm.plans || [], pesticide: pz };
+    if (tabletInst) data.instruction = tabletInst;
+    saveTabletFile(data);
+  }).then(function () { $("#make-tablet").disabled = false; }, function () { $("#make-tablet").disabled = false; });
+}
+function saveTabletFile(data) {
   var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = "farm-plantings-" + today + ".json";
@@ -322,12 +376,14 @@ function load() {
     db.ref(base + "/farmData").once("value").then(function (s) { return s.val() || {}; }),
     db.ref(base + "/journal").once("value").then(function (s) { return s.val() || {}; }),
     db.ref(base + "/importIgnored").once("value").then(function (s) { return Object.keys(s.val() || {}).map(FC.decodeIgnoreKey); }).catch(function () { return []; }),
-    latestKey(base + "/backups"), latestKey(base + "/journalBackups"), latestKey(base + "/pesticideBackups")
+    latestKey(base + "/backups"), latestKey(base + "/journalBackups"), latestKey(base + "/pesticideBackups"),
+    db.ref(base + "/pesticide").once("value").then(function (s) { return s.val() || {}; }).catch(function () { return {}; })
   ]).then(function (r) {
     farm = r[0];
+    pest = r[6];
     var ignored = r[2];
     try { ignored = ignored.concat(JSON.parse(lsGet("farmImportIgnored") || "[]")); } catch (e) {}
-    renderTodo(r[0], r[1], ignored);
+    renderTodo(r[0], r[1], ignored, r[6]);
     renderBackups({ farm: r[3], journal: r[4], pesticide: r[5] });
     renderTablet(r[0]);
     renderField(r[0]);
@@ -357,6 +413,8 @@ $("#login").addEventListener("click", function () {
   });
 });
 $("#make-tablet").addEventListener("click", makeTabletFile);
+$("#pick-inst").addEventListener("click", function () { $("#inst-file").click(); });
+$("#inst-file").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) pickInstruction(f); });
 // 空の挨拶のやることを押すと、そのタイルを開いて画面をそこへ移す
 $("#hero-msg").addEventListener("click", function (ev) {
   var c = ev.target.closest(".chip"); if (!c) return;

@@ -8,12 +8,20 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="farm-common.js"></script>
+  <script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
     .input { width:100%; padding:8px 12px; border:2px solid #d1d5db; border-radius:8px; font-size:16px; background:#fff; }  /* 16px未満だとiPhoneが入力のたびに拡大する */
     .input:focus { outline:none; border-color:#16a34a; }
+    /* タブの行：スマホ（幅640px未満）では1列にして横に送る。上の説明も隠してマップを早く見せる */
+    .tabrow { display:flex; gap:8px; margin-bottom:20px; flex-wrap:wrap; }
+    .tabrow > * { white-space:nowrap; }
+    @media (max-width:639px) {
+      .tabrow { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding:0 16px 6px; margin:0 -16px 14px; }
+      .tabrow > * { flex-shrink:0; min-height:44px; display:inline-flex; align-items:center; }
+      .hdr-sub { display:none; }
+    }
     .btn { padding:8px 16px; border-radius:8px; font-weight:bold; cursor:pointer; transition:all 0.2s; border:none; }
     .btn-green { background:#16a34a; color:white; }
     .btn-green:hover { background:#15803d; }
@@ -122,8 +130,9 @@
     ];
 
     const FIELDS = [
-      {id:1,name:"圃場1",loc:"北側"},
-      {id:2,name:"圃場2",loc:"南側"},
+      // 畝の呼び方は全画面で「北側 畝1」に統一（2026-11-29）。name を前に出し、圃場の番号は（）で添える
+      {id:1,name:"北側",loc:"圃場1"},
+      {id:2,name:"南側",loc:"圃場2"},
     ];
 
     // 畝を西→東の物理的な並びで取得（RIDGES配列の並び順は北→南の縦一覧表示用のため、
@@ -733,7 +742,7 @@
           } else {
             // 計画 or 現在の作付け：ベタ塗り
             var ws = c._warns || [];
-            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:' + col + ';display:flex;align-items:center;justify-content:center;border-bottom:2px solid #fff;' + (ws.length>0?'box-shadow:inset 0 0 0 3px #dc2626;':'') + 'box-sizing:border-box;padding:1px 3px;z-index:2" title="' + cropTip(c, c._isExisting===false&&c._warns!==undefined?'（計画）':'') + '"><span style="font-size:' + fs + ';color:white;font-weight:bold;text-shadow:0 0 2px rgba(0,0,0,0.6);text-align:center;line-height:1.1;word-break:break-all">' + escHtml(c.cropName) + '</span></div>';
+            html += '<div style="position:absolute;top:' + sf + '%;height:' + sh + '%;width:' + w + '%;left:' + left + '%;background:' + col + ';display:flex;align-items:center;justify-content:center;border-bottom:2px solid #fff;' + (ws.length>0?'box-shadow:inset 0 0 0 3px #dc2626;':'') + 'box-sizing:border-box;padding:1px 3px;z-index:2' + (c._warns===undefined && c.plantDate ? ';cursor:pointer" onclick="showDetail(\'' + c.id + '\')' : '') + '" title="' + cropTip(c, c._isExisting===false&&c._warns!==undefined?'（計画）':'') + '"><span style="font-size:' + fs + ';color:white;font-weight:bold;text-shadow:0 0 2px rgba(0,0,0,0.6);text-align:center;line-height:1.1;word-break:break-all">' + escHtml(c.cropName) + '</span></div>';
           }
         });
       }
@@ -860,9 +869,9 @@
       let out = '';
       FIELDS.forEach(function(field) {
         var fRidges = ridgesWestToEast(field.id);
-        var nLabel = field.id===1 ? '🛣️ 北側道路' : '圃場1に繋がっている';
+        var nLabel = field.id===1 ? '🛣️ 北側道路' : '北側の畑に繋がっている';
         var nClass = field.id===1 ? 'bg-gray-500 text-white' : 'bg-blue-300 text-blue-900';
-        var sLabel = field.id===1 ? '圃場2に繋がっている' : '🛣️ 南側道路';
+        var sLabel = field.id===1 ? '南側の畑に繋がっている' : '🛣️ 南側道路';
         var sClass = field.id===1 ? 'bg-blue-300 text-blue-900' : 'bg-gray-500 text-white';
         out += '<div class="bg-white rounded-xl shadow p-6 mb-8">';
         out += '<h2 class="font-bold text-lg mb-2">' + field.name + '（' + field.loc + '）</h2>';
@@ -1114,7 +1123,7 @@
       appState.plantings.push(p);
       appState.importRows.splice(i, 1);
       const rg = RIDGES.find(r => r.id === p.ridgeId);
-      appState.importMsg = '登録しました：' + (rg.field === 1 ? '圃場1' : '圃場2') + ' 畝' + rg.no + ' ' + p.cropName + '（' + p.from + '〜' + p.to + '%）';
+      appState.importMsg = '登録しました：' + FarmCommon.bedName(p.ridgeId) + ' ' + p.cropName + '（' + p.from + '〜' + p.to + '%）';
       autoSave();
       render();
     }
@@ -1175,6 +1184,9 @@
       render();
     }
 
+    // 圃場マップの作物を押したとき、中身（品種・株数・植付日・メモ）を出す。スマホはカーソルを合わせられないため
+    function showDetail(id) { appState.detailId = id; render(); }
+
     // 直前の変更を元に戻す（変える前の1件を覚えておく。10秒で消える）
     let _undoTimer = null;
     function showUndo(text, before) {
@@ -1199,7 +1211,7 @@
       const p = d && appState.plantings.find(x => x.id === d.id);
       if (p) {
         const rg = RIDGES.find(r => r.id === p.ridgeId);
-        const where = rg ? (rg.field === 1 ? '圃場1' : '圃場2') + ' 畝' + rg.no : '';
+        const where = rg ? FarmCommon.bedName(p.ridgeId) : '';
         const btn = 'min-height:44px;padding:0 16px;border-radius:8px;font-size:15px;font-weight:bold;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#374151';
         out += '<div style="position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this)cancelHarvest()">' +
           '<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,0.3)">' +
@@ -1216,6 +1228,23 @@
           '<div style="display:flex;gap:10px;justify-content:flex-end">' +
             '<button style="' + btn + '" onclick="cancelHarvest()">やめる</button>' +
             '<button style="' + btn + ';background:#16a34a;color:#fff;border-color:#16a34a" onclick="confirmHarvest()">収穫済にする</button>' +
+          '</div></div></div>';
+      }
+      const dp = appState.detailId && appState.plantings.find(x => x.id === appState.detailId);
+      if (dp) {
+        const row = (k, v) => v ? '<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #f1f5f9"><span style="width:6em;color:#6b7280;flex-shrink:0">' + k + '</span><span style="font-weight:600">' + escHtml(v) + '</span></div>' : '';
+        const st = { active: '🌱 栽培中', completed: '✅ 収穫済', failed: '❌ 失敗', planned: '📅 予定' }[dp.status] || '';
+        const b = 'min-height:44px;padding:0 16px;border-radius:8px;font-size:15px;font-weight:bold;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#374151';
+        out += '<div style="position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:50;display:flex;align-items:flex-end;justify-content:center;padding:12px" onclick="if(event.target===this){appState.detailId=null;render()}">' +
+          '<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;padding:18px 20px;box-shadow:0 10px 30px rgba(0,0,0,0.3)">' +
+          '<h3 style="margin:0 0 6px;font-size:19px;font-weight:bold">' + escHtml(dp.cropName) + '</h3>' +
+          row('場所', FarmCommon.bedName(dp.ridgeId) + '　' + rangeText(dp)) + row('品種', dp.variety) + row('株数', dp.count) +
+          row('植付日', dp.plantDate) + row('収穫予定', dp.status === 'completed' ? '' : dp.harvestDate) +
+          row('収穫日', dp.status === 'completed' ? dp.harvestDate : '') + row('状態', st) + row('科', dp.cropFamily) + row('メモ', dp.notes) +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px">' +
+            '<button style="' + b + '" onclick="appState.detailId=null;render()">閉じる</button>' +
+            '<button style="' + b + ';background:#dbeafe;color:#1e40af;border-color:#bfdbfe" onclick="appState.detailId=null;editPlanting(\'' + dp.id + '\')">✏️ 編集</button>' +
+            (dp.status === 'active' || dp.status === 'planned' ? '<button style="' + b + ';background:#d1fae5;color:#065f46;border-color:#a7f3d0" onclick="appState.detailId=null;markCompleted(\'' + dp.id + '\')">✅ 収穫済</button>' : '') +
           '</div></div></div>';
       }
       if (appState.undo) {
@@ -1368,7 +1397,7 @@
             <div class="max-w-6xl mx-auto flex justify-between items-center flex-wrap gap-3">
               <div>
                 <h1 class="text-2xl font-bold">🌾 農園作付け管理システム</h1>
-                <p class="text-green-300 text-sm">圃場2面 × 畝6条 ／ 7,200mm × 9,800mm ／ 畝幅750mm・畝間通路400mm</p>
+                <p class="hdr-sub text-green-300 text-sm">圃場2面 × 畝6条 ／ 7,200mm × 9,800mm ／ 畝幅750mm・畝間通路400mm</p>
               </div>
               <div class="flex items-center gap-3 flex-wrap">
                 <span id="syncIndicator" style="font-size:12px;color:#86efac">⏳ 読み込み中...</span>
@@ -1388,7 +1417,7 @@
 
           <div class="max-w-6xl mx-auto px-4 py-5">
             <!-- タブ -->
-            <div class="flex gap-2 mb-5 flex-wrap">
+            <div class="tabrow" id="tabrow">
               <button onclick="appState.tab='map';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='map'?'bg-green-600 text-white':'bg-white text-gray-700'}">📍 圃場マップ</button>
               <button onclick="appState.tab='input';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='input'?'bg-green-600 text-white':'bg-white text-gray-700'}">🌱 作付け入力</button>
               <button onclick="appState.tab='history';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='history'?'bg-green-600 text-white':'bg-white text-gray-700'}">📋 作付け履歴</button>
@@ -1465,14 +1494,14 @@
               const sortedCrops = [...crops].sort((a,b) => a.from - b.from);
               let barContent = '';
               if (isEmpty) {
-                barContent = '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#ccc;font-weight:bold">空き</div>';
+                barContent = '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#6b7280;font-weight:bold">空き</div>';
               } else {
                 sortedCrops.forEach(p => {
                   const col = (CROP_FAMILIES[p.cropFamily] && CROP_FAMILIES[p.cropFamily].color) || '#999';
                   const width = p.to - p.from;
                   const showLabel = width >= 25;
-                  barContent += `<div title="${cropTip(p)}" style="position:absolute;left:${p.from}%;width:${width}%;height:100%;background:${col};display:flex;align-items:center;justify-content:center;overflow:hidden;border-right:2px solid rgba(255,255,255,0.5)">
-                    ${showLabel ? `<span style="font-size:11px;font-weight:bold;color:white;text-shadow:0 1px 2px rgba(0,0,0,0.5);white-space:nowrap;padding:0 2px;overflow:hidden">${escHtml(p.cropName)}</span>` : ''}
+                  barContent += `<div title="${cropTip(p)}" onclick="showDetail('${p.id}')" style="cursor:pointer;position:absolute;left:${p.from}%;width:${width}%;height:100%;background:${col};display:flex;align-items:center;justify-content:center;overflow:hidden;border-right:2px solid rgba(255,255,255,0.5)">
+                    ${showLabel ? `<span style="font-size:14px;font-weight:bold;color:#111827;background:rgba(255,255,255,0.88);border-radius:4px;white-space:nowrap;padding:0 5px;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 4px)">${escHtml(p.cropName)}</span>` : ''}
                   </div>`;
                 });
               }
@@ -1480,9 +1509,9 @@
               // 作物名ラベル（バー下）北→南順（barと同じsortedCropsを使用）
               const cropLabels = sortedCrops.map(p => {
                 const col = (CROP_FAMILIES[p.cropFamily] && CROP_FAMILIES[p.cropFamily].color) || '#999';
-                return `<span style="display:inline-flex;align-items:center;gap:4px;background:#f3f4f6;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:bold">
+                return `<span onclick="showDetail('${p.id}')" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;background:#f3f4f6;border-radius:10px;padding:6px 10px;min-height:36px;font-size:14px;font-weight:bold">
                   <span style="width:8px;height:8px;background:${col};border-radius:2px;display:inline-block;flex-shrink:0"></span>
-                  ${escHtml(p.cropName)}${p.variety ? ' <span style="font-weight:normal;color:#9ca3af">'+escHtml(p.variety)+'</span>' : ''}
+                  ${escHtml(p.cropName)}${p.variety ? ' <span style="font-weight:normal;color:#4b5563">'+escHtml(p.variety)+'</span>' : ''}
                 </span>`;
               }).join('');
 
@@ -1502,7 +1531,7 @@
                   <!-- 作物名ラベルと追加ボタン -->
                   <div style="display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap">
                     ${cropLabels}
-                    <button onclick="appState.tab='input';appState.showForm=true;appState.form.ridgeId='${ridge.id}';render()" style="background:#16a34a;color:white;border:none;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;margin-left:auto">＋ 追加</button>
+                    <button onclick="appState.tab='input';appState.showForm=true;appState.form.ridgeId='${ridge.id}';render()" style="background:#16a34a;color:white;border:none;min-height:44px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:bold;cursor:pointer;margin-left:auto">＋ 追加</button>
                   </div>
                 </div>
               </div>`;
@@ -1518,7 +1547,7 @@
             html += `
             <div class="bg-white rounded-xl shadow p-6 mb-8">
               <h2 class="font-bold text-lg mb-4">${field.name}（${field.loc}）</h2>
-              <div class="flex mb-2"><div style="width:60px"></div><div class="flex-1 ${field.id===1?'bg-gray-500':'bg-blue-300'} text-center text-xs font-bold ${field.id===1?'text-white':'text-blue-900'} py-1 rounded">${field.id===1?'🛣️ 北側道路':'圃場1に繋がっている'}</div><div style="width:60px"></div></div>
+              <div class="flex mb-2"><div style="width:60px"></div><div class="flex-1 ${field.id===1?'bg-gray-500':'bg-blue-300'} text-center text-xs font-bold ${field.id===1?'text-white':'text-blue-900'} py-1 rounded">${field.id===1?'🛣️ 北側道路':'北側の畑に繋がっている'}</div><div style="width:60px"></div></div>
               <div class="flex gap-2">
                 <div style="width:60px" class="flex items-center justify-center bg-green-200 rounded text-xs font-bold text-green-800 text-center leading-snug py-2">西<br/>隣接<br/>農地</div>
                 <div class="flex-1 flex gap-4">
@@ -1541,7 +1570,7 @@
                 </div>
                 <div style="width:60px" class="flex items-center justify-center bg-gray-400 rounded text-xs font-bold text-white text-center leading-snug py-2">東<br/>道路<br/>🛣️</div>
               </div>
-              <div class="flex mt-2"><div style="width:60px"></div><div class="flex-1 ${field.id===1?'bg-blue-300':'bg-gray-500'} text-center text-xs font-bold ${field.id===1?'text-blue-900':'text-white'} py-1 rounded">${field.id===1?'圃場2に繋がっている':'🛣️ 南側道路'}</div><div style="width:60px"></div></div>
+              <div class="flex mt-2"><div style="width:60px"></div><div class="flex-1 ${field.id===1?'bg-blue-300':'bg-gray-500'} text-center text-xs font-bold ${field.id===1?'text-blue-900':'text-white'} py-1 rounded">${field.id===1?'南側の畑に繋がっている':'🛣️ 南側道路'}</div><div style="width:60px"></div></div>
             </div>
             `;
           });
@@ -1554,7 +1583,7 @@
         // 現場の定植・播種を日誌から取り込む
         const rowsHtml = (appState.importRows || []).map((c, i) => {
           const r = RIDGES.find(x => x.id === c.ridgeId);
-          const fieldName = r ? (r.field === 1 ? '圃場1（北側）' : '圃場2（南側）') : c.ridgeId;
+          const fieldName = r ? FarmCommon.bedName(c.ridgeId) : c.ridgeId;
           // 携帯でも読めるよう、1件ずつのカードにする
           return '<div class="border rounded-lg p-3 mt-2" style="border-color:#d1d5db">' +
             '<div class="font-bold">' + escHtml(c.date) + '　' + escHtml(c.kind) + '　' + escHtml(fieldName) + ' 畝' + (r ? r.no : '?') +
@@ -1595,7 +1624,7 @@
                 <div>
                   <label class="label">圃場・畝</label>
                   <select class="input" onchange="appState.form.ridgeId=this.value">
-                    ${RIDGES.map(r => `<option value="${r.id}" ${appState.form.ridgeId===r.id?'selected':''}>${r.field===1?'圃場1':'圃場2'} - 畝${r.no}</option>`).join('')}
+                    ${RIDGES.map(r => `<option value="${r.id}" ${appState.form.ridgeId===r.id?'selected':''}>${FarmCommon.bedName(r.id)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
@@ -1901,7 +1930,7 @@
               <div>
                 <label class="label">圃場・畝</label>
                 <select class="input" onchange="appState.planForm.ridgeId=this.value;render()">
-                  ${RIDGES.map(r=>`<option value="${r.id}" ${appState.planForm.ridgeId===r.id?'selected':''}>${r.field===1?'圃場1':'圃場2'} - 畝${r.no}</option>`).join('')}
+                  ${RIDGES.map(r=>`<option value="${r.id}" ${appState.planForm.ridgeId===r.id?'selected':''}>${FarmCommon.bedName(r.id)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -2268,6 +2297,11 @@
       html += `</div></div>`;
       html += renderOverlays();
       app.innerHTML = html;
+      const tabrow = document.getElementById('tabrow');
+      if (tabrow && tabrow.scrollWidth > tabrow.clientWidth) {
+        const on = tabrow.querySelector('.text-white');
+        if (on) tabrow.scrollLeft = Math.max(0, on.offsetLeft - 24);
+      }
     }
 
   </script>

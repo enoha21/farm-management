@@ -80,8 +80,8 @@ GitHub Pages で公開中: https://enoha21.github.io/farm-management/farm-manage
 ```javascript
 // 圃場定義（固定2圃場）
 const FIELDS = [
-  {id:1, name:"圃場1", loc:"北側"},
-  {id:2, name:"圃場2", loc:"南側"},
+  {id:1, name:"北側", loc:"圃場1"},   // 2026-11-29：呼び方を「北側 畝1」に統一したので name と loc を入れ替えた
+  {id:2, name:"南側", loc:"圃場2"},
 ];
 
 // 畝定義（各圃場6畝）。物理的な畝の位置とidの番号は逆（F1R6/F2R6が物理1番畝）。
@@ -255,11 +255,14 @@ GitHub Pages のいちばん上（…/farm-management/）は入口ページ。�
 「その日に植わっている作物」の判定は **farm-common.js（`FarmCommon`）だけ**に置く。本体（圃場マップ）・journal.html（cropsOn）・
 pesticide.html（plantingsOn）・field/core.js（Node では require、ブラウザでは window.FarmCommon）・tools/ がこれを使う。
 判定を変えるときはここだけを直す（以前は4通りあって結果が食い違っていた）。個人情報は入れない（公開リポジトリ）。
-- 各ページは `<script src="farm-common.js">`（field は `../farm-common.js`）。**GitHub に上げるときは farm-common.js も一緒に上げる**（無いと本体・日誌・農薬管理が動かない）
+- 各ページは `<script src="farm-common.js?v=日付">`（field は `../farm-common.js`）。**GitHub に上げるときは farm-common.js も一緒に上げる**（無いと本体・日誌・農薬管理が動かない）
+  - **farm-common.js を変えたら、公開4ページ（本体・入口・日誌・農薬管理）の `?v=` を変える**。GitHub Pages は10分ほど控えを使わせるので、
+    変えないと新しいページと古い共通部品が組み合わさって動かなくなる（2026-11-29 に実際に起きかけた）
 - field/build.js が hatake.html に埋め込む。hatake.html には作った日時（版）が出る
 - `isOverdue`・`isLongNoHarvest`：予定日超え／収穫予定日が空のまま6か月以上の判定（isOverdue は activeList の内部で使う。isLongNoHarvest は今どこからも使っていない。「状態の更新」の一覧はもう出さない）
 - ほかに `importCandidates`（取り込み候補。本体と入口ページで共通）・`SPRAY_TODO`（防除の印。日誌・タブレット・入口で共通）・
-  `encodeIgnoreKey`/`decodeIgnoreKey`・`bedName`（F1R6→北畝1）。説明書きにも「firebase」の語を書かない（タブレット版の点検で外部参照と区別するため）
+  `encodeIgnoreKey`/`decodeIgnoreKey`・`bedName`（F1R6→「北側 畝1」）・`bedNo`・`sideName`、
+  `phiDays`/`addDays`/`noHarvest(sprays, plantings, day)`（散布後まだ収穫できない作付け。農薬管理・入口・タブレットで共通）。説明書きにも「firebase」の語を書かない（タブレット版の点検で外部参照と区別するため）
 
 ## 世代バックアップ（日誌・農薬管理）— 2026-11-27
 - journal.html：ログイン時に `ensureJournalBackup()` → users/{uid}/journalBackups/{日付}（写真を除く文字だけ、1日1回、30日分）。
@@ -342,6 +345,22 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
   - active：今日以降の表示では収穫予定日を過ぎても植わっている扱い。ただし同じ区間に後から植えた作付けがあれば終わり
   - 収穫日が空で植えて365日超は出さない。過去の日付は植付日・収穫日で判定
   - 「予定日を過ぎた栽培中」を状態の更新として一覧に出すことはしない（入口ページ・tools/farm-status.js とも。2026-11-27）
+
+
+## 再監査D（2026-11-29）：大きめの改善
+- **畝の呼び方は全画面で「北側 畝1」**（ユーザー判断）。共通は `FarmCommon.bedName`。field/core.js の `bedShort`・`bedsSummary`（「北側 畝1・2」）、
+  journal.html の `bedLabel`/`bedShort`、pesticide.html の `bedName` も同じ形。過去の日誌本文に残る「第1畝」はそのまま
+- **タブレット用ファイル（入口ページで作る）**：`{app:"farm-tablet", version:1, exportDate, plantings, plans, pesticide, instruction?}`。
+  plantings/plans は本体のエクスポートと同じ。`pesticide = {asOf, owned:[{regNo,name,unit,spreader}], noHarvest:[{ridgeId,cropName,until,name,sprayed}]}`
+  （手持ちは users/{uid}/pesticide/owned、名前は pesticide-data.json）。「指示書を選ぶ」で作業指示書を `instruction` に入れられる。
+  ファイル名は以前と同じ farm-plantings-日付.json。入口は読むだけ（クラウドに書かない）
+- **タブレットの読み込み口は1つ**（`importAny`）：farm-instruction／farm-tablet（作付け＋農薬＋指示書）／本体のエクスポート を中身で振り分ける
+- **タブレットの防除**：手持ちの農薬・展着剤を押して選び、倍率・液量を入れる → 日誌の記録に `spray:{regNo,name,dil,liqL,spreader}` と本文「農薬：…」。
+  農薬管理を日誌から開くと（#j=）`prefillFromField` で農薬・倍率・液量・展着剤が入る
+- **まだ収穫できない作物**：入口に「🚫 まだ収穫できない作物」のタイル。タブレットは「収穫」を選んだ畝にあれば注意を出し、保存時にも確かめる
+- **本体のスマホ表示**：タブは1列で横に送る（`.tabrow`、描き直し後に今のタブまで送る）、上の説明（`.hdr-sub`）は隠す。
+  圃場マップの作物を押すと中身の画面（`showDetail`、編集・収穫済へ）。帯の作物名は白地の黒文字14px、「＋ 追加」は高さ44px
+- 受け渡しの案内は USB に統一（Bluetooth の記述をなくした）。相談スキル（~/.claude/skills/farm-consult/SKILL.md）の手順も入口でまとめる形に直した
 
 ## 運用メモ
 

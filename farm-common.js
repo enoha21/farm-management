@@ -131,14 +131,53 @@
   // 「外す」の目印をクラウドの保存場所の名前にするとき、使えない文字（. # $ [ ] /）を逃がす
   function encodeIgnoreKey(k) { return encodeURIComponent(k).replace(/\./g, "%2E"); }
   function decodeIgnoreKey(k) { try { return decodeURIComponent(k); } catch (e) { return k; } }
-  // 畝ID → 「北畝1」（畝番号と ID は逆順：F1R6 = 北側 畝1）
-  function bedName(id) { return (String(id).charAt(1) === "1" ? "北畝" : "南畝") + (7 - Number(String(id).split("R")[1])); }
+  // 畝の呼び方（全画面で統一：2026-11-29 ユーザー判断）。畝番号と ID は逆順：F1R6 = 北側 畝1
+  function bedNo(id) { return 7 - Number(String(id).split("R")[1]); }
+  function sideName(id) { return String(id).charAt(1) === "1" ? "北側" : "南側"; }
+  function bedName(id) { return sideName(id) + " 畝" + bedNo(id); }
+
+  /* ---------- 農薬：散布後まだ収穫できない作物（農薬管理・入口・タブレットで共通） ---------- */
+  // 収穫前日数：「収穫N日前まで」→N、「収穫前日まで」→1（但し書きの中も対象）、それ以外は null
+  function phiDays(timing) {
+    var t = String(timing || "").normalize ? String(timing || "").normalize("NFKC") : String(timing || "");
+    var m = t.match(/収穫(\d+)日前まで/);
+    if (m) return Number(m[1]);
+    if (/収穫前日まで/.test(t)) return 1;
+    return null;
+  }
+  function addDays(day, n) {
+    var d = new Date(day + "T00:00:00"); d.setDate(d.getDate() + n);
+    return d.toLocaleDateString("sv-SE");
+  }
+  // sprays：農薬管理の散布記録（{date, name, app:{timing}, targets:[{plantingId, ridgeId, cropName}]}）の配列またはオブジェクト。
+  // その日（day）にまだ収穫できない作付けを、収穫できる日（until）の遅い順で返す
+  function noHarvest(sprays, plantings, day) {
+    var list = Array.isArray(sprays) ? sprays : Object.keys(sprays || {}).map(function (k) { return sprays[k]; });
+    var by = {};
+    list.forEach(function (s) {
+      if (!s || !s.date || !s.app) return;
+      var n = phiDays(s.app.timing);
+      if (n == null) return;
+      var until = addDays(s.date, n);
+      if (until <= day) return;
+      (s.targets || []).forEach(function (t) {
+        if (!t || !t.plantingId) return;
+        var cur = by[t.plantingId];
+        if (!cur || until > cur.until) by[t.plantingId] = { plantingId: t.plantingId, ridgeId: t.ridgeId, cropName: t.cropName, until: until, name: s.name || "", sprayed: s.date };
+      });
+    });
+    // 収穫済・失敗になった作付けは出さない
+    var done = {};
+    (plantings || []).forEach(function (p) { if (p && (p.status === "completed" || p.status === "failed")) done[p.id] = 1; });
+    return Object.keys(by).map(function (k) { return by[k]; }).filter(function (x) { return !done[x.plantingId]; })
+      .sort(function (a, b) { return b.until.localeCompare(a.until); });
+  }
 
   var api = {
     todayStr: todayStr, pFrom: pFrom, pTo: pTo, shortCrop: shortCrop,
     activeOn: activeOn, isOverdue: isOverdue, isLongNoHarvest: isLongNoHarvest, activeList: activeList, cropsOn: cropsOn,
     SPRAY_TODO: SPRAY_TODO, importCandidates: importCandidates, encodeIgnoreKey: encodeIgnoreKey, decodeIgnoreKey: decodeIgnoreKey,
-    bedName: bedName
+    bedName: bedName, bedNo: bedNo, sideName: sideName, phiDays: phiDays, addDays: addDays, noHarvest: noHarvest
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FarmCommon = api;

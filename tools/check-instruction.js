@@ -59,5 +59,5 @@ if (inst) {
 }
 warns.forEach(w => console.log("注意  " + w));
 errs.forEach(e => console.log("NG    " + e));
-console.log(errs.length ? `\n誤り ${errs.length} 件。直してください。` : "\n誤りなし。印刷：field\\print.html／タブレット：USB で Download へ");
+console.log(errs.length ? `\n誤り ${errs.length} 件。直してください。` : "\n誤りなし。印刷：field\\print.html／タブレット：入口ページの「指示書を選ぶ」→「作る」で作ったファイルを USB で Download へ");
 process.exit(errs.length ? 1 : 0);

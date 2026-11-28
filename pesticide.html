@@ -10,7 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="farm-common.js"></script>
+<script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
 <style>
 :root{
   --paper:#F8F9F1; --card:#FFFFFF; --dot:#E2E9D3; --rule:#DDE4D0; --band:#ECF3E0; --bud:#F4F8EC;
@@ -274,15 +274,16 @@ const NODE = "pesticide";
 const DEFAULT_OWNED = ["20102","23121","19616","4962","7288","23952","4951","24251","22345","21117","18406","22464"];
 
 // 畝の表示番号（farm-management-complete.html の RIDGES と同じ対応。F1R6 が物理1番畝）
-const FIELDS = [{id:1, name:"圃場1（北側）", pre:"F1"}, {id:2, name:"圃場2（南側）", pre:"F2"}];
-const bedNo  = id => 7 - Number(id.split("R")[1]);
-const bedName = id => `${id.startsWith("F1") ? "圃場1" : "圃場2"} 畝${bedNo(id)}`;
+// 呼び方は全画面で「北側 畝1」（共通の決まり farm-common.js の bedName）
+const FIELDS = [{id:1, name:"北側（圃場1）", pre:"F1"}, {id:2, name:"南側（圃場2）", pre:"F2"}];
+const bedNo  = id => FarmCommon.bedNo(id);
+const bedName = id => FarmCommon.bedName(id);
 
 const $  = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const today = () => new Date().toLocaleDateString("sv-SE");
-const addDays = (d, n) => { const x = new Date(d + "T00:00:00"); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE"); };
+const addDays = (d, n) => FarmCommon.addDays(d, n);
 const daysBetween = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
 const round1 = n => Math.round(n * 10) / 10;
 
@@ -320,13 +321,8 @@ const defaultUnit = p => /乳剤|液剤|フロアブル|スプレー|展着剤|�
 const unitOf = regNo => state.units[regNo] || defaultUnit(state.products[regNo]);
 
 // 収穫前日数：「収穫N日前まで」→N、「収穫前日まで」→1、それ以外は null
-function phiDays(timing){
-  const t = (timing || "").normalize("NFKC");
-  const m = t.match(/収穫(\d+)日前まで/);
-  if (m) return Number(m[1]);
-  if (/収穫前日まで/.test(t)) return 1;
-  return null;
-}
+// 判定は共通の決まり farm-common.js（入口・タブレットの「まだ収穫できない作物」と同じ）
+function phiDays(timing){ return FarmCommon.phiDays(timing); }
 // 回数上限：「N回以内」「1回」→N、「-」等は null（制限なし）
 function limitOf(s){
   const m = (s || "").normalize("NFKC").match(/(\d+)回/);
@@ -479,7 +475,23 @@ async function openFromJournal(){
   if (e.date) $("#s-date").value = e.date;
   state.beds = new Set((e.rows || []).filter(b => /^F[12]R[1-6]$/.test(b)));
   renderSprayForm();
+  prefillFromField(e.spray);
   showFromJournal();
+}
+// 現場（タブレット）で選んだ農薬・倍率・液量・展着剤を入れる（日誌の entry.spray）。手持ちにない農薬は入れない
+function prefillFromField(sp){
+  if (!sp || !sp.regNo) return;
+  const prod = $("#s-prod");
+  if (![...prod.options].some(o => o.value === sp.regNo)) return;
+  prod.value = sp.regNo;
+  prod.dispatchEvent(new Event("change"));        // 適用の候補を出し直す（畝の作物に合う適用が1つなら自動で選ばれる）
+  if (sp.dil > 0) { $("#s-dil").value = sp.dil; $("#s-dil").dataset.touched = "1"; }
+  if (sp.spreader && sp.spreader.regNo && [...$("#s-spr").options].some(o => o.value === sp.spreader.regNo)) {
+    $("#s-spr").value = sp.spreader.regNo;
+    $("#s-spr").dispatchEvent(new Event("change"));
+  }
+  if (sp.liqL > 0) { $("#s-liq").value = sp.liqL; $("#s-liq").dispatchEvent(new Event("input")); }
+  else calcAmount();
 }
 function showFromJournal(){
   const fj = state.fromJournal, box = $("#fromj");
