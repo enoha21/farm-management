@@ -189,7 +189,13 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 .entry .d::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
   background:var(--sprout);margin-right:9px;vertical-align:1px}
 .entry .t{font-weight:700;font-size:21px;color:var(--ink);line-height:1.45}
-.entry .ops{margin-left:auto;display:flex;gap:8px;align-self:center}
+.entry .ops{margin-left:auto;display:flex;gap:8px;align-self:center;flex-wrap:wrap}
+.entry .ops a.spray{padding:7px 15px;border:1px solid var(--mark);background:var(--mark-soft);border-radius:3px;
+  color:var(--mark);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
+.imbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0}
+.imbar .msg{flex:1;min-width:200px}
+.todo-go{display:inline-block;margin:4px 0 4px 8px;padding:4px 12px;border-radius:3px;background:#fff;
+  border:1px solid var(--mark);color:var(--mark);text-decoration:none;font-size:14px;font-weight:500}
 .entry .ops button{padding:7px 15px;border:1px solid var(--rule);background:#fff;border-radius:3px;
   cursor:pointer;font-family:var(--jp);font-size:14px;font-weight:500;color:var(--ink2);
   transition:background .12s,color .12s,border-color .12s}
@@ -275,6 +281,10 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 </div>
 
 <div id="app" style="display:none">
+<div class="imbar">
+  <button class="go" id="im-top">📥 タブレットの記録を取り込む</button>
+  <span class="msg" id="im-top-msg">タブレットで作った「送るファイル」を選ぶと、日誌に入ります（同じ記録は二重になりません）</span>
+</div>
 <div class="cols">
 
   <section class="pane">
@@ -996,17 +1006,19 @@ function renderCalendar(ym, items){
 }
 
 // 現場入力で「防除」を付けた記録には、本文に SPRAY_TODO が入る。
-// 農薬管理ページで散布記録を付けたら、日誌でこの文字を消してもらう（消すまで件数を出し続ける）
+// 「農薬管理で記入」から散布記録を付けると、農薬管理ページがこの文字を「記入済み」に書き換える（消えるまで件数を出し続ける）
 const SPRAY_TODO = FarmCommon.SPRAY_TODO;   // 共通の決まり farm-common.js から（タブレット・入口ページと同じ文字）
+// 農薬管理ページを、この日誌の散布日・畝が入った状態で開く（#j=月/記録の番号。個人の情報は入れない）
+const sprayLink = it => "./pesticide.html#j=" + encodeURIComponent(it.ym + "/" + it.id);
 function showSprayTodo(items){
   const box = $("#todo");
   const hit = items.filter(it => String(it.body||"").includes(SPRAY_TODO));
   if(!hit.length){ box.style.display = "none"; return; }
   box.style.display = "block";
   box.innerHTML = `<b>農薬管理にまだ書き写していない防除が ${hit.length} 件あります</b><br>` +
-    hit.slice(0, 5).map(it=>`${esc(it.date)}　${esc(it.title||"")}`).join("<br>") +
+    hit.slice(0, 5).map(it=>`${esc(it.date)}　${esc(it.title||"")}<a class="todo-go" href="${sprayLink(it)}">🧪 農薬管理で記入</a>`).join("<br>") +
     (hit.length > 5 ? `<br>…ほか ${hit.length-5} 件` : "") +
-    `<br><span style="font-size:12px">農薬管理ページで散布記録を付けたら、その日誌を編集して本文の「${SPRAY_TODO}」を消してください。</span>`;
+    `<br><span style="font-size:12px">「農薬管理で記入」から散布記録を付けると、この印は自動で外れます。</span>`;
 }
 
 // 今の表示モードで一覧を描き直す
@@ -1040,6 +1052,7 @@ function renderEntries(items, emptyMsg, append){
         <span class="d">${esc(it.date)}</span>
         <span class="t">${esc(it.title||"")}</span>
         <div class="ops">
+          ${String(it.body||"").includes(SPRAY_TODO) ? `<a class="spray" href="${sprayLink(it)}">🧪 農薬管理で記入</a>` : ""}
           <button class="edit">編集</button>
           <button class="del">削除</button>
         </div>
@@ -1111,7 +1124,11 @@ function closeLb(){
 }
 
 /* ---------- バックアップ ---------- */
-const bkMsg = (t, cls="") => { const e = $("#bk-msg"); e.className = "bk-msg " + cls; e.textContent = t; };
+// 取り込みを上のボタンから始めたときは、結果を上にも出す（下のバックアップ欄は見えないため）
+const bkMsg = (t, cls="") => {
+  const e = $("#bk-msg"); e.className = "bk-msg " + cls; e.textContent = t;
+  if(state.imTop){ const m = $("#im-top-msg"); m.className = "msg " + cls; m.textContent = t; }
+};
 const mb = n => (n / 1024 / 1024).toFixed(1) + " MB";
 
 async function exportData(withPhotos){
@@ -1341,7 +1358,8 @@ $("#v-cal").addEventListener("click", ()=> switchView("cal"));
 
 $("#ex-full").addEventListener("click", ()=> exportData(true));
 $("#ex-text").addEventListener("click", ()=> exportData(false));
-$("#im-pick").addEventListener("click", ()=> $("#im-file").click());
+$("#im-pick").addEventListener("click", ()=>{ state.imTop = false; $("#im-file").click(); });
+$("#im-top").addEventListener("click", ()=>{ state.imTop = true; $("#im-file").click(); });
 $("#im-file").addEventListener("change", e=>{
   if(e.target.files[0]) importData(e.target.files[0]);
   e.target.value = "";

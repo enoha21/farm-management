@@ -415,7 +415,14 @@
       }
       render();
       updateSyncIndicator();
+      // 入口ページなどから #input で開いたときは、最初の読み込みのあと一度だけ取り込み候補を自動で探す
+      //（以前は開いたあと「日誌から探す」をもう一度押す必要があった）
+      if (cloudLoaded && _hashTab === 'input' && !_autoImportDone) {
+        _autoImportDone = true;
+        loadImportCandidates();
+      }
     }
+    let _autoImportDone = false;
 
     // 作物名から科を決める。完全一致が無ければ、品種のかっこ書き・株数などを外した名前でも探す
     //（「ニンニク（青森ホワイト六片）」「ジャガイモ（キタアカリ）10株」→ ニンニク・ジャガイモ）

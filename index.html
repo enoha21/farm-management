@@ -44,6 +44,7 @@ button,.btn{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10p
 .hero .msg .big{background:var(--sun);color:#fff;border-radius:999px;min-width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;padding:0 10px}
 .hero .msg.done .big{background:var(--leaf)}
 .who{display:block;text-align:right;margin:32px 2px 8px}
+.sprgo{display:block;padding:10px 4px;color:var(--ink);text-decoration:none;font-weight:700;min-height:44px}
 
 h2{font-size:19px;margin:24px 2px 10px;display:flex;align-items:center;gap:8px}
 h2 .note{font-size:13px;color:var(--ink2);font-weight:400}
@@ -201,7 +202,7 @@ function sprayTodo(journal) {
   var out = [];
   Object.keys(journal || {}).forEach(function (ym) {
     var m = journal[ym] || {};
-    Object.keys(m).forEach(function (id) { var e = m[id]; if (e && String(e.body || "").indexOf(FC.SPRAY_TODO) >= 0) out.push(e); });
+    Object.keys(m).forEach(function (id) { var e = m[id]; if (e && String(e.body || "").indexOf(FC.SPRAY_TODO) >= 0) out.push(Object.assign({ ym: ym, id: id }, e)); });
   });
   return out.sort(function (a, b) { return (b.date || "").localeCompare(a.date || ""); });
 }
@@ -238,10 +239,12 @@ function renderTodo(fd, journal, ignored) {
         (c.dupOf ? ' <span class="warn">登録済みかも</span>' : "") + "<small>" + esc(c.date) + "</small>";
     }), "farm-management-complete.html#input", "作付け入力で取り込む", "取り込むものはありません", "現場で植えた記録を作付けに") +
     card("tile-spr", "🧪", "農薬の記入", spr.length, spr.map(function (e) {
-      return esc(e.date) + "　" + esc(e.title || "");
-    }), "pesticide.html", "農薬管理で散布記録を付ける", "未記入はありません", "防除の散布記録がまだ");
+      // 1件ずつ、その日誌の散布日・畝が入った農薬管理を開く（記録すると日誌の印は自動で外れる）
+      return '<a class="sprgo" href="pesticide.html#j=' + encodeURIComponent(e.ym + "/" + e.id) + '">' +
+        esc(e.date) + "　" + esc(e.title || "") + "　→ 記入する</a>";
+    }), "", "", "未記入はありません", "防除の散布記録がまだ");
   if (spr.length) $("#todo").lastElementChild.insertAdjacentHTML("beforeend",
-    '<div class="body" style="padding-top:0"><small>散布記録を付けたら、日誌でその記録を編集して本文の「' + esc(FC.SPRAY_TODO) + '」を消してください。</small></div>');
+    '<div class="body" style="padding-top:0"><small>押すと、その日の散布日・畝が入った農薬管理が開きます。記録すると日誌の印は自動で外れます。</small></div>');
   counts.todo = [
     { go: "tile-imp", icon: "🌱", label: "現場の定植を取り込む", n: imp.length },
     { go: "tile-spr", icon: "🧪", label: "農薬の散布記録を付ける", n: spr.length }

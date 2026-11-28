@@ -115,6 +115,10 @@ table.t td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:to
 
 .gate{background:var(--card);border:1px solid var(--rule);padding:44px 24px;text-align:center;margin-top:20px}
 .notice{background:var(--mark-soft);border-left:4px solid var(--mark);padding:14px 16px;margin:16px 0;font-size:15px}
+.fromj{background:var(--mark-soft);border-left:4px solid var(--mark);padding:12px 14px;margin:0 0 16px;font-size:15px;border-radius:0 4px 4px 0}
+.fromj.done{background:var(--band);border-left-color:var(--leaf)}
+.fromj .jb{margin:8px 0 0;padding:8px 10px;background:#fff;border:1px solid var(--rule);border-radius:3px;white-space:pre-wrap;font-size:14px;max-height:9.5em;overflow:auto}
+.fromj .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .disclaimer{background:var(--warn-soft);border-left:4px solid var(--warn);padding:12px 14px;margin:14px 0;font-size:14px;color:#5b4300}
 </style>
 </head>
@@ -151,6 +155,7 @@ table.t td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:to
 
   <!-- ===== 散布を記録 ===== -->
   <div id="t-spray">
+    <div class="fromj" id="fromj" style="display:none"></div>
     <div class="cols">
       <section class="pane">
         <div class="pane-head">1　いつ・どこに</div>
@@ -444,10 +449,67 @@ async function loadAll(){
       await db.ref(`${base()}/owned`).set(state.owned);
     }
     renderAll();
+    await openFromJournal();
   } catch (e) {
     $("#notice").style.display = "block";
     $("#notice").innerHTML = `<b>読み込めませんでした</b><br>${esc(e.message)}`;
   }
+}
+
+/* ---------- 日誌の「農薬管理で記入」から開いたとき（#j=月/記録の番号） ---------- */
+// 日誌の散布日・畝を入れた状態で開く。散布を記録したら、日誌の本文の印（FarmCommon.SPRAY_TODO）を
+// 「【農薬管理に記入済み】」に書き換える（以前は日誌を開いて手で消していた）
+const SPRAY_DONE = "【農薬管理に記入済み】";
+async function openFromJournal(){
+  const m = (location.hash || "").match(/^#j=(.+)$/);
+  if (!m) return;
+  const parts = decodeURIComponent(m[1]).split("/");
+  const ym = parts[0], id = parts[1];
+  if (!/^\d{4}-\d{2}$/.test(ym || "") || !id || /[.#$\[\]]/.test(id)) return;
+  let e = null;
+  try { e = (await db.ref(`users/${state.uid}/journal/${ym}/${id}`).once("value")).val(); } catch (_) {}
+  if (!e) {
+    $("#fromj").style.display = "block";
+    $("#fromj").innerHTML = "日誌の記録が見つかりませんでした（消されたか、別の月に移った可能性があります）。";
+    return;
+  }
+  const has = String(e.body || "").includes(FarmCommon.SPRAY_TODO);
+  state.fromJournal = { ym, id, title: e.title || "", date: e.date || "", body: e.body || "", cleared: !has };
+  switchTab("spray");
+  if (e.date) $("#s-date").value = e.date;
+  state.beds = new Set((e.rows || []).filter(b => /^F[12]R[1-6]$/.test(b)));
+  renderSprayForm();
+  showFromJournal();
+}
+function showFromJournal(){
+  const fj = state.fromJournal, box = $("#fromj");
+  if (!fj) { box.style.display = "none"; return; }
+  box.style.display = "block";
+  box.className = "fromj" + (fj.cleared ? " done" : "");
+  const head = `日誌「${esc(fj.title)}」（${esc(fj.date)}）`;
+  box.innerHTML = fj.cleared
+    ? `✓ ${head} の印は外れています。続けて別の農薬も記録できます。`
+    : `🧪 ${head} の防除を記入しています。散布日と畝を入れました。<br>記録すると、日誌の「${esc(FarmCommon.SPRAY_TODO)}」の印が自動で外れます。` +
+      `<div class="jb">${esc(fj.body)}</div>` +
+      `<div class="row"><button class="ghost" id="fj-skip">記入せずに印だけ外す（除草剤など）</button></div>`;
+  const skip = $("#fj-skip");
+  if (skip) skip.addEventListener("click", async () => {
+    if (!confirm("散布記録を付けずに、日誌の印だけ外します。よろしいですか？\n（除草剤など、農薬管理で数えないものに使います）")) return;
+    try { await clearJournalMark(); } catch (err) { alert("日誌の印を外せませんでした：" + err.message); }
+    showFromJournal();
+  });
+}
+async function clearJournalMark(){
+  const fj = state.fromJournal;
+  if (!fj || fj.cleared) return;
+  const mark = FarmCommon.SPRAY_TODO;
+  // 書き換えるのは本文の印だけ。saved を新しくして、タブレットのファイルを読み直しても印が戻らないようにする
+  //（日誌の読み込みは、日誌側の saved が新しい記録を上書きしない）
+  await db.ref(`users/${state.uid}/journal/${fj.ym}/${fj.id}`).transaction(cur => {
+    if (!cur || typeof cur.body !== "string" || !cur.body.includes(mark)) return cur;
+    return Object.assign({}, cur, { body: cur.body.split(mark).join(SPRAY_DONE), saved: new Date().toISOString() });
+  });
+  fj.cleared = true;
 }
 
 async function reloadPesticide(){
@@ -694,14 +756,21 @@ async function saveSpray(){
     amount: round1(amt), unit: unitOf(regNo),
     spreader: spr && sprAmt > 0 ? {regNo: spr, name: state.products[spr].name, amount: round1(sprAmt), unit: unitOf(spr)} : null,
     note: $("#s-note").value.trim(),
+    journal: state.fromJournal ? {ym: state.fromJournal.ym, id: state.fromJournal.id} : null,
     saved: new Date().toISOString()
   };
   const id = `s_${date.replace(/-/g, "")}_${Math.random().toString(36).slice(2, 7)}`;
   $("#s-save").disabled = true;
   try {
     await db.ref(`${base()}/sprays/${id}`).set(rec);
+    let jnote = "";
+    if (state.fromJournal && !state.fromJournal.cleared) {
+      try { await clearJournalMark(); jnote = "日誌の印を外しました。"; }
+      catch (err) { jnote = "（日誌の印は外せませんでした：" + err.message + "）"; }
+      showFromJournal();
+    }
     msg.className = "msg ok";
-    msg.textContent = `記録しました（${rec.name} ${rec.amount}${rec.unit}）。続けて別の作物・農薬も記録できます`;
+    msg.textContent = `記録しました（${rec.name} ${rec.amount}${rec.unit}）。${jnote}続けて別の作物・農薬も記録できます`;
     // 同じ日・同じ畝で続けて記録しやすいよう、日付と畝は残す
     ["#s-amt", "#s-spramt", "#s-dil"].forEach(s => { $(s).value = ""; delete $(s).dataset.touched; });
     $("#s-note").value = "";
