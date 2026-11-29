@@ -194,6 +194,8 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
   color:var(--mark);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
 /* ---- 作業指示書の一覧 ---- */
 #instview{display:none}
+/* 作業指示書を見ているあいだは、日誌の記入欄・取り込み・バックアップを隠す（日誌の画面に見えないように） */
+body.inst-mode .jonly{display:none !important}
 .ibar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
 .ibar .msg{flex:1;min-width:220px}
 .icard{background:#fff;border:1px solid var(--rule);border-left:3px solid var(--sprout);border-radius:4px;margin-bottom:12px;overflow:hidden}
@@ -308,11 +310,11 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 </div>
 
 <div id="app" style="display:none">
-<div class="imbar">
+<div class="imbar jonly">
   <button class="go" id="im-top">📥 タブレットの記録を取り込む</button>
   <span class="msg" id="im-top-msg">タブレットで作った「送るファイル」を選ぶと、日誌に入ります（同じ記録は二重になりません）</span>
 </div>
-<div class="cols">
+<div class="cols jonly">
 
   <section class="pane">
     <div class="pane-head"><span class="n">1</span><span id="pane1-label">記入</span></div>
@@ -358,7 +360,7 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 </div>
 
 <div class="listhead">
-  <h2>記録</h2>
+  <h2 id="list-title">記録</h2>
   <div class="viewsw">
     <button class="vbtn on" id="v-recent">最新15件</button>
     <button class="vbtn" id="v-month">月別</button>
@@ -377,6 +379,7 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 <div id="list"></div>
 <div id="instview">
   <div class="ibar">
+    <button class="go" id="inst-back">← 日誌に戻る</button>
     <button class="ghost" id="inst-pick">📄 指示書のファイルを読み込む</button>
     <input type="file" id="inst-files" accept="application/json,.json" multiple hidden>
     <span class="msg" id="inst-msg">タブレットの記録を取り込むと、その指示書と結果がここに入ります。紙だけで使った指示書や過去の指示書は、PC の「農園アプリ\指示書」の JSON をまとめて選んでください。</span>
@@ -384,10 +387,10 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
   <div id="instlist"></div>
 </div>
 
-<div class="listhead" style="margin-top:44px">
+<div class="listhead jonly" style="margin-top:44px">
   <h2>バックアップ</h2>
 </div>
-<section class="pane" style="margin-top:20px">
+<section class="pane jonly" style="margin-top:20px">
   <div class="bk">
     <div class="bk-row">
       <div class="bk-txt">
@@ -1512,7 +1515,10 @@ function switchView(view){
   $("#v-inst").classList.toggle("on", view === "inst");
   // 作業指示書の表示では、日誌の一覧・カレンダー・月の欄を隠す
   const inst = view === "inst";
+  document.body.classList.toggle("inst-mode", inst);
+  $("#list-title").textContent = inst ? "過去の作業指示書" : "記録";
   $("#instview").style.display = inst ? "block" : "none";
+  if(inst) window.scrollTo(0, 0);
   $("#list").style.display = inst ? "none" : "";
   if(inst){ const mw = $("#more-wrap"); if(mw) mw.remove(); $("#todo").style.display = "none"; $("#count").textContent = ""; }
   // 月別は前月・次月ボタンつき。カレンダーは自分の ‹ › があるので月の欄だけ
@@ -1525,6 +1531,7 @@ $("#v-recent").addEventListener("click", ()=> switchView("recent"));
 $("#v-month").addEventListener("click", ()=> switchView("month"));
 $("#v-cal").addEventListener("click", ()=> switchView("cal"));
 $("#v-inst").addEventListener("click", ()=> switchView("inst"));
+$("#inst-back").addEventListener("click", ()=>{ switchView("recent"); if(location.hash === "#inst") history.replaceState(null, "", location.pathname); });
 $("#inst-pick").addEventListener("click", ()=> $("#inst-files").click());
 $("#inst-files").addEventListener("change", e=>{ const fs = Array.from(e.target.files || []); e.target.value = ""; if(fs.length) importInstFiles(fs); });
 
