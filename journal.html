@@ -192,6 +192,33 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 .entry .ops{margin-left:auto;display:flex;gap:8px;align-self:center;flex-wrap:wrap}
 .entry .ops a.spray{padding:7px 15px;border:1px solid var(--mark);background:var(--mark-soft);border-radius:3px;
   color:var(--mark);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
+/* ---- 作業指示書の一覧 ---- */
+#instview{display:none}
+.ibar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
+.ibar .msg{flex:1;min-width:220px}
+.icard{background:#fff;border:1px solid var(--rule);border-left:3px solid var(--sprout);border-radius:4px;margin-bottom:12px;overflow:hidden}
+.icard>summary{list-style:none;cursor:pointer;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;padding:12px 16px;background:var(--band)}
+.icard>summary::-webkit-details-marker{display:none}
+.icard .id{font-family:var(--mono);font-size:14px;color:var(--leaf);font-weight:500;white-space:nowrap}
+.icard .it{font-weight:700;font-size:18px;flex:1;min-width:200px}
+.icard .ip{font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.icard .ip b{color:var(--leaf)}
+.ibody{padding:12px 16px 16px}
+.inote{background:var(--mark-soft);color:var(--mark);border-left:4px solid var(--mark);padding:6px 10px;margin:0 0 8px;font-size:14.5px;font-weight:500}
+.isec{margin:14px 0 6px;font-weight:700;color:var(--leaf);font-size:15.5px}
+.isec small{font-weight:400;color:var(--ink2);margin-left:8px;font-size:13px}
+.iitem{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}
+.iitem .st{flex-shrink:0;width:4.6em;font-size:13px;font-weight:700;text-align:center;border-radius:10px;padding:2px 0;height:fit-content}
+.st.done{background:var(--band);color:var(--leaf)} .st.part{background:#fff3d6;color:#8a5a00}
+.st.skip{background:#eee;color:#666} .st.todo{background:#fff;color:var(--ink3);border:1px solid var(--rule)}
+.iitem .ii{flex:1;min-width:0}
+.iitem .ilb{font-family:var(--mono);font-size:12.5px;color:var(--ink3);margin-right:6px}
+.iitem .iwh{font-size:13.5px;color:var(--ink2);margin-top:2px}
+.iitem .isteps{font-size:14px;margin-top:3px;color:var(--ink)}
+.iitem .irec{font-size:13.5px;margin-top:4px;color:var(--leaf)}
+.ibring{margin-top:14px;font-size:14.5px}
+.ibring b{color:var(--leaf)}
+.idel{margin-top:14px}
 .imbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0}
 .imbar .msg{flex:1;min-width:200px}
 .todo-go{display:inline-block;margin:4px 0 4px 8px;padding:4px 12px;border-radius:3px;background:#fff;
@@ -336,6 +363,7 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
     <button class="vbtn on" id="v-recent">最新15件</button>
     <button class="vbtn" id="v-month">月別</button>
     <button class="vbtn" id="v-cal">カレンダー</button>
+    <button class="vbtn" id="v-inst">作業指示書</button>
   </div>
   <span class="monthsw" id="monthsw" style="display:none">
     <button class="mstep" id="m-prev" aria-label="前の月">‹ 前の月</button>
@@ -347,6 +375,14 @@ button.ghost:hover{border-color:var(--ink);color:var(--ink)}
 <div class="notice" id="todo" style="display:none;margin-top:14px"></div>
 <div id="calendar" style="display:none"></div>
 <div id="list"></div>
+<div id="instview">
+  <div class="ibar">
+    <button class="ghost" id="inst-pick">📄 指示書のファイルを読み込む</button>
+    <input type="file" id="inst-files" accept="application/json,.json" multiple hidden>
+    <span class="msg" id="inst-msg">タブレットの記録を取り込むと、その指示書と結果がここに入ります。紙だけで使った指示書や過去の指示書は、PC の「農園アプリ\指示書」の JSON をまとめて選んでください。</span>
+  </div>
+  <div id="instlist"></div>
+</div>
 
 <div class="listhead" style="margin-top:44px">
   <h2>バックアップ</h2>
@@ -465,7 +501,8 @@ function boot(){
       ensureJournalBackup();
       showLastExport();
       loadCrops();
-      renderList(true);
+      // journal.html#inst で開いたら「作業指示書」の表示から始める（入口ページのリンク）
+      if(location.hash === "#inst" && state.view !== "inst") switchView("inst"); else renderList(true);
     }else{
       state.uid = null;
       $("#gate").style.display = "block";
@@ -1023,8 +1060,128 @@ function showSprayTodo(items){
 
 // 今の表示モードで一覧を描き直す
 function renderList(){
-  if(state.view === "month" || state.view === "cal") loadMonth($("#month").value);
+  if(state.view === "inst") loadInstructions();
+  else if(state.view === "month" || state.view === "cal") loadMonth($("#month").value);
   else loadRecent();
+}
+
+/* ---------- 作業指示書（過去に発行したもの） ----------
+   users/{uid}/instructions/{キー} = { id, title, date, content:{指示書そのもの}, results:{項目id:{status,at,recId}}, updated }
+   ・タブレットの記録を取り込むと（instructions・instructionResults が入っていれば）自動で保存する
+   ・PC の「指示書」フォルダの JSON（farm-instruction）や、タブレットの書き出し・タブレット用ファイルも「読み込む」で入れられる
+   中身と結果は別々に足し込む（片方だけ入れても、もう片方を消さない） */
+const INST_NODE = "instructions";
+const instKey = id => String(id || "").replace(/[.#$\[\]\/]/g, "_") || "noid";
+function instDate(inst, fallback){
+  const secs = (inst && inst.sections) || [];
+  const d = secs.map(x => x && x.date).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x || "")).sort()[0];
+  if(d) return d;
+  if(/^\d{4}-\d{2}-\d{2}/.test(String(inst && inst.id || ""))) return String(inst.id).slice(0, 10);
+  return fallback || "";
+}
+async function saveInstContent(inst, fallbackDate){
+  if(!inst || !Array.isArray(inst.sections)) return false;
+  const k = instKey(inst.id || inst.title);
+  await db.ref(`${base()}/${INST_NODE}/${k}`).update({
+    id: inst.id || k, title: inst.title || "作業指示書", date: instDate(inst, fallbackDate),
+    content: JSON.parse(JSON.stringify(inst)), updated: new Date().toISOString()
+  });
+  return true;
+}
+async function saveInstResults(res){
+  if(!res || !res.id || !Array.isArray(res.items)) return 0;
+  const k = instKey(res.id), upd = {};
+  res.items.forEach(it => {
+    if(!it || !it.id || !it.status || it.status === "todo") return;
+    upd[instKey(it.id)] = { status: it.status, at: it.at || "", recId: it.recId || "" };
+  });
+  const ref = db.ref(`${base()}/${INST_NODE}/${k}`);
+  // 中身がまだ無ければ名前だけでも残す（あとで中身を読み込めば足される）
+  const cur = (await ref.child("title").once("value")).val();
+  if(!cur) await ref.update({ id: res.id, title: res.title || "作業指示書", updated: new Date().toISOString() });
+  if(Object.keys(upd).length) await ref.child("results").update(upd);
+  return Object.keys(upd).length;
+}
+// 日誌の書き出し形式（タブレットの書き出しを含む）から、指示書の中身と結果を保存する
+async function saveInstFromPayload(data){
+  let n = 0;
+  for(const inst of (Array.isArray(data.instructions) ? data.instructions : [])){ if(await saveInstContent(inst)) n++; }
+  const rs = Array.isArray(data.instructionResults) ? data.instructionResults : (data.instructionResults ? [data.instructionResults] : []);
+  for(const r of rs){ await saveInstResults(r); if(!(data.instructions || []).some(x => x && x.id === r.id)) n++; }
+  return n;
+}
+async function importInstFiles(files){
+  const msg = $("#inst-msg");
+  msg.className = "msg"; msg.textContent = "読んでいます…";
+  let ok = 0, nr = 0, bad = [];
+  for(const f of files){
+    let d = null;
+    try{ d = JSON.parse(await f.text()); }catch(_){}
+    if(!d){ bad.push(f.name); continue; }
+    try{
+      const m = f.name.match(/(20\d{2})(\d{2})(\d{2})/);
+      const fd = m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+      if(d.app === "farm-instruction"){ if(await saveInstContent(d, fd)) ok++; else bad.push(f.name); }
+      else if(d.app === "farm-tablet" && d.instruction){ if(await saveInstContent(d.instruction, fd)) ok++; else bad.push(f.name); }
+      else if(d.app === "farm-journal" && (d.instructions || d.instructionResults)){
+        for(const inst of (d.instructions || [])){ if(await saveInstContent(inst)) ok++; }
+        const rs = Array.isArray(d.instructionResults) ? d.instructionResults : (d.instructionResults ? [d.instructionResults] : []);
+        for(const r of rs){ await saveInstResults(r); nr++; }
+      }
+      else bad.push(f.name);
+    }catch(e){ msg.className = "msg err"; msg.textContent = "保存できませんでした：" + e.message; return; }
+  }
+  msg.className = (ok || nr) ? "msg ok" : "msg err";
+  msg.textContent = `指示書 ${ok} 件` + (nr ? `・結果 ${nr} 件` : "") + `を入れました` + (bad.length ? `（読めなかったファイル：${bad.join("、")}）` : "");
+  loadInstructions();
+}
+const ST_LABEL = { done:"終わった", part:"途中まで", skip:"やめた", todo:"未着手" };
+async function loadInstructions(){
+  const box = $("#instlist");
+  box.innerHTML = `<div class="empty">読み込んでいます…</div>`;
+  let all = {}, journal = {};
+  try{
+    all = (await db.ref(`${base()}/${INST_NODE}`).once("value")).val() || {};
+    journal = (await db.ref(`${base()}/${CONFIG.journalNode}`).once("value")).val() || {};
+  }catch(e){ box.innerHTML = `<div class="empty">読み込めませんでした：${esc(e.message)}</div>`; return; }
+  const byId = {};
+  Object.values(journal).forEach(m => Object.entries(m || {}).forEach(([id, v]) => byId[id] = v));
+  const list = Object.entries(all).map(([k, v]) => ({ k, ...v })).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.title || "").localeCompare(a.title || ""));
+  $("#count").textContent = `${list.length} 件`;
+  if(!list.length){ box.innerHTML = `<div class="empty">まだ入っていません。上のボタンで指示書のファイルを読み込んでください。</div>`; return; }
+  box.innerHTML = list.map(x => {
+    const c = x.content || {}, res = x.results || {};
+    const items = (c.sections || []).reduce((a, s) => a.concat((s && s.items) || []), []);
+    const doneN = items.filter(it => (res[instKey(it.id)] || {}).status === "done").length;
+    const marked = Object.keys(res).length;
+    // 結果（タブレットで押した印）が無い指示書は「結果の記録なし」。0件終わったように見せない
+    const prog = !marked ? "結果の記録なし" : items.length ? `<b>${doneN}</b> / ${items.length} 件 終わった` : `結果 ${marked} 件（中身はまだ）`;
+    const secs = (c.sections || []).map(s => {
+      const its = ((s && s.items) || []).map(it => {
+        const r = res[instKey(it.id)] || null, st = r ? r.status : (marked ? "todo" : "");
+        const rec = r && r.recId && byId[r.recId];
+        const crop = it.cropName ? `🌱 ${esc(it.cropName)}${it.variety ? "（" + esc(it.variety) + "）" : ""}` : "";
+        const qty = (it.qty !== "" && it.qty != null && it.unit) ? `${esc(it.qty)}${esc(it.unit)}` : "";
+        return `<div class="iitem">${st ? `<span class="st ${st}">${ST_LABEL[st] || ""}</span>` : ""}
+          <div class="ii"><div><span class="ilb">${esc(it.label || "")}</span><b>${esc(it.title || "")}</b>${qty ? "（" + qty + "）" : ""}</div>
+          ${(it.where || crop) ? `<div class="iwh">${esc(it.where || "")}${it.where && crop ? "　" : ""}${crop}</div>` : ""}
+          ${(it.steps || []).length ? `<div class="isteps">${(Array.isArray(it.steps) ? it.steps : [it.steps]).map(esc).join(" → ")}</div>` : ""}
+          ${rec ? `<div class="irec">📓 記録：${esc(rec.date || "")}　${esc(rec.title || "")}</div>` : ""}</div></div>`;
+      }).join("");
+      return `<div class="isec">${esc(s.name || "")}${s.date ? `<small>${esc(s.date)}</small>` : ""}${s.note ? `<small>${esc(s.note)}</small>` : ""}</div>${its}`;
+    }).join("");
+    const notes = (Array.isArray(c.notes) ? c.notes : (c.notes ? [c.notes] : [])).map(n => `<div class="inote">${esc(n)}</div>`).join("");
+    const bring = (c.bring || []).map(g => `<div>${g.group ? `<b>${esc(g.group)}</b>：` : ""}${(g.items || []).map(esc).join("・")}</div>`).join("");
+    return `<details class="icard"><summary><span class="id">${esc(x.date || "日付なし")}</span><span class="it">${esc(x.title || "作業指示書")}</span><span class="ip">${prog}</span></summary>
+      <div class="ibody">${notes}${secs || '<div class="empty" style="padding:10px 0">中身はまだ入っていません（PC の指示書ファイルを読み込むと出ます）</div>'}
+      ${bring ? `<div class="ibring"><b>持ち物</b>${bring}</div>` : ""}
+      <div class="idel"><button class="ghost" data-delinst="${esc(x.k)}">この指示書を一覧から消す</button></div></div></details>`;
+  }).join("");
+  box.querySelectorAll("[data-delinst]").forEach(b => b.addEventListener("click", async () => {
+    if(!confirm("この指示書を一覧から消します（PC のファイルや日誌の記録は消えません）。よろしいですか？")) return;
+    await db.ref(`${base()}/${INST_NODE}/${b.dataset.delinst}`).remove();
+    loadInstructions();
+  }));
 }
 
 // append=true なら今の一覧の下に足す（「もっと見る」用。上の記録は描き直さないので位置がずれない）
@@ -1257,8 +1414,14 @@ async function importData(file){
       if(pdone % 5 === 0 || pdone === photoIds.length)
         bkMsg(`写真を書き込んでいます… ${pdone} / ${photoIds.length}`);
     }
+    // タブレットの書き出しに入っている作業指示書（中身と結果）も残す。「作業指示書」の表示で見られる
+    let ni = 0;
+    if(data.instructions || data.instructionResults){
+      try{ ni = await saveInstFromPayload(data); }
+      catch(e){ console.warn("作業指示書を保存できませんでした:", e); }
+    }
     bkMsg(`読み込みました（記録 ${todo.length} 件・写真 ${photoIds.length} 件分` +
-          (skip.length ? `・日誌のほうが新しい ${skip.length} 件はそのまま` : "") + `）`, "ok");
+          (skip.length ? `・日誌のほうが新しい ${skip.length} 件はそのまま` : "") + (ni ? `・作業指示書 ${ni} 件` : "") + `）`, "ok");
     renderList();
   }catch(e){
     bkMsg("途中で失敗しました：" + e.message + "（そこまでの分は書き込まれています）", "err");
@@ -1346,8 +1509,14 @@ function switchView(view){
   $("#v-recent").classList.toggle("on", view === "recent");
   $("#v-month").classList.toggle("on", view === "month");
   $("#v-cal").classList.toggle("on", view === "cal");
+  $("#v-inst").classList.toggle("on", view === "inst");
+  // 作業指示書の表示では、日誌の一覧・カレンダー・月の欄を隠す
+  const inst = view === "inst";
+  $("#instview").style.display = inst ? "block" : "none";
+  $("#list").style.display = inst ? "none" : "";
+  if(inst){ const mw = $("#more-wrap"); if(mw) mw.remove(); $("#todo").style.display = "none"; $("#count").textContent = ""; }
   // 月別は前月・次月ボタンつき。カレンダーは自分の ‹ › があるので月の欄だけ
-  $("#monthsw").style.display = (view === "recent") ? "none" : "";
+  $("#monthsw").style.display = (view === "recent" || view === "inst") ? "none" : "";
   $("#m-prev").style.display = $("#m-next").style.display = (view === "month") ? "" : "none";
   $("#calendar").style.display = (view === "cal") ? "" : "none";
   renderList();
@@ -1355,6 +1524,9 @@ function switchView(view){
 $("#v-recent").addEventListener("click", ()=> switchView("recent"));
 $("#v-month").addEventListener("click", ()=> switchView("month"));
 $("#v-cal").addEventListener("click", ()=> switchView("cal"));
+$("#v-inst").addEventListener("click", ()=> switchView("inst"));
+$("#inst-pick").addEventListener("click", ()=> $("#inst-files").click());
+$("#inst-files").addEventListener("change", e=>{ const fs = Array.from(e.target.files || []); e.target.value = ""; if(fs.length) importInstFiles(fs); });
 
 $("#ex-full").addEventListener("click", ()=> exportData(true));
 $("#ex-text").addEventListener("click", ()=> exportData(false));

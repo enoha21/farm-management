@@ -297,6 +297,14 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
 - 防除を含む記録の本文には `【農薬管理へ未記入】` を入れる。journal.html は一覧の上にこの印が残る件数を出す（`showSprayTodo`）。
   農薬管理で記入すると `【農薬管理に記入済み】` に書き換わる
 - 片付け（端末から削除）は「ファイルにして7日後」から（`canPurge`）
+- 出発前の持ち物（2026-11-29）：指示書に持ち物があればタブの先頭に「🎒 持ち物 n/N」。その指示書でまだ「作業へ」を押していなければ
+  開いたとき（画面に戻ったときも、記録の入力中を除く）持ち物の画面から始める（`field.instDepart`）。#mochi で開くといつでも持ち物から。
+  指示書の画面には一行のリンクだけ（以前は一番下に表があった）。チェックは `field.instBring`
+- 昼用の配色（2026-11-29 ユーザー選択）：ボタン・選択中は青 `--on:#2f6fae`（白文字 5.2）、地は青みの灰 `--panel:#f0f3f7`・線 `#77818f`。
+  「できた・切断中」などの良い知らせ（--ok）だけ緑 `#27744b` のまま。橙・赤は注意・エラー専用。夜用（黒＋琥珀）は変えていない
+- 指示書のカード（2026-11-29）：区分は帯の見出し（.sec）、案件は「見出しの帯 .chead（印・案件名・📍場所）＋中身 .cbody（手順・ボタン）」、
+  左の太線で1件ずつ区切る。ボタンは「終わった」を横いっぱい、下に3つ同じ幅（grid）。済んだ案件は左線を灰色・中身を薄く
+- FZ-L1 の Chrome は 101（Play で入る最新）。古い Chrome 向けに `inset` を使わず、横並びの gap は効かない端末だけ html.nogap で余白を付ける
 
 - 作業指示書：チャットで作る PDF と同じ内容の JSON（`app:"farm-instruction"`、形式は `field/作業指示書の形式.md`）を読み込み、
   「終わった／途中まで」で `recordFromItem` が日誌の記録を作る（畝・作業が無い項目は入力画面へ）。印は localStorage `field.instDone`
@@ -361,6 +369,16 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
 - **本体のスマホ表示**：タブは1列で横に送る（`.tabrow`、描き直し後に今のタブまで送る）、上の説明（`.hdr-sub`）は隠す。
   圃場マップの作物を押すと中身の画面（`showDetail`、編集・収穫済へ）。帯の作物名は白地の黒文字14px、「＋ 追加」は高さ44px
 - 受け渡しの案内は USB に統一（Bluetooth の記述をなくした）。相談スキル（~/.claude/skills/farm-consult/SKILL.md）の手順も入口でまとめる形に直した
+
+
+## 過去の作業指示書の閲覧（2026-11-30）
+- 日誌の表示切り替えに「作業指示書」（`journal.html#inst` で直接開ける。入口の「アプリを開く」にも「過去の作業指示書」）
+- 保存先：users/{uid}/instructions/{キー} = `{id, title, date, content:{指示書}, results:{項目id:{status,at,recId}}, updated}`。
+  キーは id の . # $ [ ] / を _ に。中身と結果は update で別々に足し込む（片方だけ入れても消さない）
+- 入る道：①タブレットの記録を取り込むとき、書き出しの `instructions`（中身）と `instructionResults`（結果）を自動で保存
+  （field の doExport が 2026-11-30 から中身も入れる）②「📄 指示書のファイルを読み込む」で farm-instruction／farm-tablet／hatake の JSON を複数選ぶ
+- 結果の無い指示書は「結果の記録なし」（0件終わったように見せない）。recId があれば日誌の記録の題名を出す
+- 過去の PDF・CSV は 指示書\（一覧.md）に集め、閲覧用に 指示書\過去分\ へ JSON で書き起こした（farm-status は直下だけ読むので混ざらない）
 
 ## 運用メモ
 
