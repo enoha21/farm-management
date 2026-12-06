@@ -269,7 +269,11 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
   「最後に書き出した日」（localStorage journalLastExport）を表示し、30日超で注意
 - pesticide.html：ログイン時に `ensurePesticideBackup()` → users/{uid}/pesticideBackups/{日付}（1日1回、30日分）
 - 本体の取り込みの「外す」は users/{uid}/importIgnored/{キー} にも保存（farmData とは別の場所なので作付けの保存で消えない）
-- Firebase のセキュリティルールが users/{uid} 以下の新しい場所への書き込みを許しているかは、コンソールで未確認
+- Firebase のセキュリティルールは 2026-12-06 にコンソールで確認済み：users/$uid 以下を本人だけ読み書き可（"auth != null && auth.uid === $uid"）、それ以外はすべて不可。
+  新しい保存場所も users/{uid} の下に作れば、ルールを変えずにそのまま守られる
+- Firebase の鍵（Browser key）は 2026-12-06 に Google Cloud の認証情報で「ウェブサイト」制限済み：
+  `https://enoha21.github.io/*` と `https://farm-management-29ad7.firebaseapp.com/*`（Googleログイン用）のみ。
+  別のアドレスで動かす・試すときは、ここに追加しないとログインや読み書きができない。鍵の削除・無効化はアプリが止まるのでしない
 
 ## 畑の現場入力（field/）— 2026-11 試作・通信なし版
 
