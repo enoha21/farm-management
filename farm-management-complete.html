@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
-  <script src="nursery.js?v=20261209c"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
+  <script src="nursery.js?v=20261209d"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
@@ -830,8 +830,10 @@
           '</select></div>' +
           '<div><label class="label">株数</label><input class="input" type="number" min="1" value="' + val(f.count) + '" onchange="appState.planForm.count=this.value;render()" placeholder="20"/></div>';
       if (method === 'seedling') {
-        const ph = crop && crop.days ? ('表の値 ' + (crop.daysText || crop.days + '日')) : '日数を入れてください';
-        out += '<div><label class="label">育苗日数（空欄＝作物表）</label><input class="input" type="number" min="1" value="' + val(f.nurseryDays) + '" onchange="appState.planForm.nurseryDays=this.value;render()" placeholder="' + escHtml(ph) + '"/></div>' +
+        const hasTable = !!(crop && crop.days);
+        const need = !hasTable && !(Number(f.nurseryDays) > 0);
+        const ph = hasTable ? ('表の値 ' + (crop.daysText || crop.days + '日')) : '例：30';
+        out += '<div><label class="label"' + (need ? ' style="color:#b91c1c;font-weight:bold"' : '') + '>' + (hasTable ? '育苗日数（空欄＝作物表）' : '育苗日数 *（この作物は表に値がありません）') + '</label><input class="input" type="number" min="1" value="' + val(f.nurseryDays) + '" onchange="appState.planForm.nurseryDays=this.value;render()" placeholder="' + escHtml(ph) + '"' + (need ? ' style="border:2px solid #dc2626"' : '') + '/></div>' +
           '<div><label class="label">育苗の場所</label><select class="input" onchange="appState.planForm.nurseryPlace=this.value;render()">' +
             opt('', '自動で決める', f.nurseryPlace || '') +
             Object.keys(Nursery.PLACES).map(k => opt(k, Nursery.PLACES[k].name + (Nursery.PLACES[k].cap ? '（' + Nursery.PLACES[k].cap + '枚）' : ''), f.nurseryPlace)).join('') +
@@ -882,6 +884,16 @@
       const soon = all.tasks.filter(t => { const d = Nursery.diffDays(today, t.date); return d >= 0 && d <= 13; });
       let out = '<div class="space-y-4" id="nurseryView">';
 
+      // 情報が足りない計画（いちばん上に出す。下にあると気づかれにくいため）
+      if (res.skipped.length) {
+        out += '<div class="rounded-xl shadow p-4" style="background:#fff7ed;border:2px solid #fb923c">' +
+          '<div class="font-bold mb-1" style="color:#9a3412">✏️ 段取りに入っていない計画（' + res.skipped.length + '件）</div>' +
+          '<div style="font-size:12px;color:#7c2d12;margin-bottom:6px">足りない項目を入れると下の段取りに出ます。「入れる」で計画の編集を開きます。</div>' +
+          res.skipped.map(s => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f3f4f6;font-size:13px"><span>' + nurseryPlanLine(s.plan) + '　<span style="color:#b45309">' + escHtml(s.missing.join('・')) + 'が未入力</span></span>' +
+            '<button class="no-print" onclick="nurseryEditPlan(' + nurseryJsArg(s.plan.id) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">入れる</button></div>').join('') +
+        '</div>';
+      }
+
       // 今週・来週
       out += '<div class="bg-white rounded-xl shadow p-4">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
@@ -912,14 +924,6 @@
         (res.tasks.length ? res.tasks.map(t => nurseryTaskCard(t, today)).join('') : '<p class="text-sm text-gray-500">段取りを出せる計画がありません。計画の「育苗の段取り」欄に植付日と植え方を入れてください。</p>') +
       '</div>';
 
-      // 情報が足りない計画
-      if (res.skipped.length) {
-        out += '<div class="bg-white rounded-xl shadow p-4">' +
-          '<div class="font-bold mb-2">✏️ 段取りに入っていない計画（' + res.skipped.length + '件）</div>' +
-          res.skipped.map(s => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f3f4f6;font-size:13px"><span>' + nurseryPlanLine(s.plan) + '　<span style="color:#b45309">' + escHtml(s.missing.join('・')) + 'が未入力</span></span>' +
-            '<button class="no-print" onclick="nurseryEditPlan(' + nurseryJsArg(s.plan.id) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">入れる</button></div>').join('') +
-        '</div>';
-      }
       return out + '</div>';
     }
 
