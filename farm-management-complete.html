@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="farm-common.js?v=20261129"></script>
-  <script src="nursery.js?v=20261208"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える --><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
+  <script src="nursery.js?v=20261209"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える --><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
@@ -814,7 +814,11 @@
             opt('', '自動で決める', f.nurseryPlace || '') +
             Object.keys(Nursery.PLACES).map(k => opt(k, Nursery.PLACES[k].name + (Nursery.PLACES[k].cap ? '（' + Nursery.PLACES[k].cap + '枚）' : ''), f.nurseryPlace)).join('') +
           '</select></div>' +
-          '<div><label class="label">トレー枚数</label><input class="input" type="number" min="1" value="' + val(f.trays) + '" onchange="appState.planForm.trays=this.value;render()" placeholder="1"/></div>';
+          '<div><label class="label">容器</label><select class="input" onchange="appState.planForm.container=this.value;render()">' +
+            Object.keys(Nursery.CONTAINERS).map(k => opt(k, Nursery.CONTAINERS[k], f.container || 'tray')).join('') +
+          '</select></div>' +
+          ((f.container === 'pot' || f.container === 'tray-pot') ? '<div><label class="label">ポット数</label><input class="input" type="number" min="1" value="' + val(f.pots) + '" onchange="appState.planForm.pots=this.value;render()" placeholder="' + val(f.count || 10) + '"/></div>' : '') +
+          '<div><label class="label">場所（トレー何枚分）</label><input class="input" type="number" min="1" value="' + val(f.trays) + '" onchange="appState.planForm.trays=this.value;render()" placeholder="1"/></div>';
       } else if (method === 'tuber') {
         const on = !!(Number(f.warmDays) > 0);
         out += '<div class="sm:col-span-3"><label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox"' + (on ? ' checked' : '') + ' onchange="appState.planForm.warmDays=this.checked?' + Nursery.TUBER.warmDefault + ':\'\';render()"/> 浴光の前に温蔵する（休眠が残る自家採種の種いもなど）</label>' +

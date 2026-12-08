@@ -50,6 +50,17 @@ t('種いも：温蔵→浴光催芽→切る→植える', () => {
   assert.ok(!noWarm.tasks.some(x => x.kind === 'warm'));
 });
 
+t('ポリポット：容器とポット数を段取りに書き、場所はトレー何枚分で数える', () => {
+  const r = N.planTasks({ id: 'p1', cropName: 'ピーマン', ridgeId: 'F1R3', plantDate: '2027-05-01', method: 'seedling', nurseryDays: 70, container: 'pot', pots: 12, trays: 2 });
+  assert.ok(r.ok);
+  const sow = r.tasks.find(x => x.kind === 'sow');
+  assert.strictEqual(sow.title, '播種（ポットに直接）');
+  assert.ok(sow.detail.includes('ポリポット（ポット12個）'));
+  assert.strictEqual(r.slot.trays, 2);
+  const q = N.cleanPlanFields({ id: 'p2', container: 'bag', pots: '' });
+  assert.deepStrictEqual(q, { id: 'p2' });
+});
+
 t('植付日・植え方が無い計画は段取りに入れず、足りない項目を返す', () => {
   const b = N.build([{ id: 'g', cropName: 'キャベツ', ridgeId: 'F1R1', startMonth: '2027-03', endMonth: '2027-06' }]);
   assert.strictEqual(b.tasks.length, 0);
@@ -98,6 +109,9 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   A.s.showPlanForm = true; A.s.planEditId = null;
   A.s.planForm = { ridgeId: 'F2R6', cropName: 'ジャガイモ', cropFamily: 'ナス科', from: 0, to: 100, startMonth: '2027-03', endMonth: '2027-05', notes: '', plantDate: '2027-03-01', count: '20', warmDays: 28, nurseryDays: '', trays: '' };
   const form = A.renderNurseryFormFields();
+  A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ナス', method: 'seedling', container: 'pot', pots: 8 });
+  assert.ok(A.renderNurseryFormFields().includes('ポット数'), 'ポットのときポット数の欄が出る');
+  A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ジャガイモ', method: '', container: '', pots: '' });
   assert.ok(form.includes('浴光催芽'), 'フォームに段取りの下見が出る');
   A.savePlan();
   const saved = A.s.plans[A.s.plans.length - 1];

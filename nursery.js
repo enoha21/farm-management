@@ -63,6 +63,9 @@
 
   var METHODS = { seedling: '苗を作って植える', direct: '畑に直まき', tuber: '種いもを植える' };
 
+  // 育苗の容器（2026-12-09 ユーザー：トレーのほかにポリポットでも育苗する）
+  var CONTAINERS = { tray: 'セルトレイ', pot: 'ポリポット', 'tray-pot': 'トレーにまいてポットへ鉢上げ' };
+
   function norm(s) {
     s = String(s == null ? '' : s);
     if (s.normalize) s = s.normalize('NFKC');
@@ -173,15 +176,18 @@
     var place = placeOf(plan, crop, sow);
     var P = PLACES[place.key];
     var trays = posInt(plan.trays) || 1;
+    var cont = CONTAINERS[plan.container] ? plan.container : 'tray';
+    var pots = posInt(plan.pots);
     var detail = [];
     detail.push('育苗' + nd.days + '日' + (nd.from && nd.from !== '計画で入力' ? '' : '（計画で入力）'));
     if (crop && crop.germ) detail.push('発芽適温 ' + crop.germ);
-    detail.push(P.short + (place.auto ? '（自動' + (place.why ? '：' + place.why : '') + '）' : '') + '・トレー' + trays + '枚');
+    detail.push(CONTAINERS[cont] + (pots && cont !== 'tray' ? '（ポット' + pots + '個）' : ''));
+    detail.push(P.short + (place.auto ? '（自動' + (place.why ? '：' + place.why : '') + '）' : '') + '・トレー' + trays + '枚分の場所');
     if (count) detail.push(count + '株分');
     if (crop && crop.note) detail.push(crop.note);
-    push({ date: sow, kind: 'sow', title: '播種（育苗）', detail: detail.join('／'), place: place.key, icon: P.icon });
+    push({ date: sow, kind: 'sow', title: cont === 'pot' ? '播種（ポットに直接）' : '播種（育苗）', detail: detail.join('／'), place: place.key, icon: P.icon });
     push({ date: pd, kind: 'plant', title: '定植', detail: count ? count + '株' : '' });
-    res.slot = { place: place.key, from: sow, to: pd, trays: trays, planId: plan.id, cropName: name };
+    res.slot = { place: place.key, from: sow, to: pd, trays: trays, planId: plan.id, cropName: name, container: cont };
     res.days = nd.days; res.daysFrom = nd.from;
     res.ok = true; return res;
   }
@@ -230,7 +236,7 @@
   }
 
   // 保存前の掃除：数でない値・空の値は項目ごと消す（クラウドは NaN や undefined を受け付けない）
-  var NUM_FIELDS = ['count', 'nurseryDays', 'trays', 'warmDays'];
+  var NUM_FIELDS = ['count', 'nurseryDays', 'trays', 'warmDays', 'pots'];
   function cleanPlanFields(p) {
     var q = Object.assign({}, p);
     NUM_FIELDS.forEach(function (k) {
@@ -241,12 +247,13 @@
     if ('plantDate' in q && !isDate(q.plantDate)) delete q.plantDate;
     if ('method' in q && !METHODS[q.method]) delete q.method;
     if ('nurseryPlace' in q && !PLACES[q.nurseryPlace]) delete q.nurseryPlace;
+    if ('container' in q && !CONTAINERS[q.container]) delete q.container;
     Object.keys(q).forEach(function (k) { if (q[k] === undefined) delete q[k]; });
     return q;
   }
 
   var api = {
-    CROPS: CROPS, TUBER: TUBER, PLACES: PLACES, METHODS: METHODS,
+    CROPS: CROPS, TUBER: TUBER, PLACES: PLACES, METHODS: METHODS, CONTAINERS: CONTAINERS,
     findCrop: findCrop, methodOf: methodOf, planTasks: planTasks, build: build,
     capacityIssues: capacityIssues, cleanPlanFields: cleanPlanFields, addDays: addDays, diffDays: diffDays
   };
