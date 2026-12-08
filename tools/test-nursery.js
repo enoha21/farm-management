@@ -1,0 +1,183 @@
+// 育苗段取り（nursery.js）と本体の育苗欄の点検。node tools/test-nursery.js（誤りで終了コード1）
+// 本体はブラウザを開かず、DOM と Firebase を最小限まねて読み込む。
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
+const N = require('../nursery.js');
+let fail = 0;
+function t(name, fn) { try { fn(); console.log('ok  ' + name); } catch (e) { fail++; console.log('NG  ' + name + '\n    ' + e.message); } }
+
+t('作物名から作物表を引く（かっこ書き・品種つき）', () => {
+  assert.strictEqual(N.findCrop('ミニトマト').key, 'トマト');
+  assert.strictEqual(N.findCrop('スナップエンドウ（ニムバス）').key, 'エンドウ');
+  assert.strictEqual(N.findCrop('アンデスレッド ジャガイモ').key, 'ジャガイモ');
+  assert.strictEqual(N.findCrop('ネモフィラ').key, 'ネモフィラ');
+  assert.strictEqual(N.findCrop('謎の野菜'), null);
+});
+
+t('かっこの中の作物名も引き、語の途中に含むだけの名前は引かない', () => {
+  assert.strictEqual(N.findCrop('アンデスレッド(ジャガイモ)').key, 'ジャガイモ');
+  assert.strictEqual(N.methodOf({ cropName: 'アンデスレッド（ジャガイモ）' }), 'tuber');
+  assert.strictEqual(N.findCrop('長崎こがねジャガイモ').key, 'ジャガイモ');
+  assert.strictEqual(N.findCrop('ナスタチウム'), null);
+  assert.strictEqual(N.findCrop('ジャガイモ男爵').key, 'ジャガイモ');
+  assert.strictEqual(N.findCrop('トマト桃太郎').key, 'トマト');
+});
+
+t('低温期の日数は、ふつうの日数でまいた日が10〜3月のときに使う', () => {
+  const r = N.planTasks({ id: 'l', cropName: 'レタス', ridgeId: 'F1R6', plantDate: '2027-10-26', method: 'seedling' });
+  assert.strictEqual(r.days, 32);
+  const r2 = N.planTasks({ id: 'l2', cropName: 'レタス', ridgeId: 'F1R6', plantDate: '2027-10-20', method: 'seedling' });
+  assert.strictEqual(r2.days, 25);   // 9/25 まき → ふつうの日数
+});
+
+t('苗：植付日から育苗日数をさかのぼって播種日を出す', () => {
+  const r = N.planTasks({ id: 'a', cropName: 'トマト', ridgeId: 'F1R6', plantDate: '2027-04-25', method: 'seedling', count: 6 });
+  assert.ok(r.ok);
+  const sow = r.tasks.find(x => x.kind === 'sow');
+  assert.strictEqual(sow.date, '2027-02-24');          // 60日前
+  assert.strictEqual(sow.place, 'system');             // 2月まき・発芽適温20℃以上
+  assert.strictEqual(r.tasks.find(x => x.kind === 'plant').date, '2027-04-25');
+});
+
+t('低温期の値がある作物は10〜3月まきで日数を変える', () => {
+  const cold = N.planTasks({ id: 'b', cropName: 'レタス', ridgeId: 'F1R6', plantDate: '2027-03-10', method: 'seedling' });
+  assert.strictEqual(cold.days, 32);
+  const warm = N.planTasks({ id: 'c', cropName: 'レタス', ridgeId: 'F1R6', plantDate: '2027-09-20', method: 'seedling' });
+  assert.strictEqual(warm.days, 25);
+  assert.strictEqual(warm.slot.place, 'carport');
+});
+
+t('育苗日数が表に無い作物は入力を求め、入れれば出す', () => {
+  const r = N.planTasks({ id: 'd', cropName: 'ネモフィラ', ridgeId: 'F1R6', plantDate: '2027-03-01', method: 'seedling' });
+  assert.ok(!r.ok); assert.deepStrictEqual(r.missing, ['育苗日数']);
+  const r2 = N.planTasks({ id: 'd', cropName: 'ネモフィラ', ridgeId: 'F1R6', plantDate: '2027-03-01', method: 'seedling', nurseryDays: '40' });
+  assert.ok(r2.ok); assert.strictEqual(r2.tasks[0].date, '2027-01-20');
+  assert.strictEqual(r2.slot.place, 'house');          // 1月まき・発芽適温の記載なし
+});
+
+t('種いも：温蔵→浴光催芽→切る→植える', () => {
+  const r = N.planTasks({ id: 'e', cropName: 'ジャガイモ', ridgeId: 'F2R6', plantDate: '2027-03-01', warmDays: 28 });
+  assert.ok(r.ok); assert.strictEqual(r.method, 'tuber');
+  const d = k => r.tasks.find(x => x.kind === k).date;
+  assert.strictEqual(d('cut'), '2027-02-25');
+  assert.strictEqual(d('light'), '2027-02-05');
+  assert.strictEqual(d('warm'), '2027-01-08');
+  const noWarm = N.planTasks({ id: 'f', cropName: 'ジャガイモ', ridgeId: 'F2R6', plantDate: '2027-03-01' });
+  assert.ok(!noWarm.tasks.some(x => x.kind === 'warm'));
+});
+
+t('ポリポット：容器とポット数を段取りに書き、場所はトレー何枚分で数える', () => {
+  const r = N.planTasks({ id: 'p1', cropName: 'ピーマン', ridgeId: 'F1R3', plantDate: '2027-05-01', method: 'seedling', nurseryDays: 70, container: 'pot', pots: 12, trays: 2 });
+  assert.ok(r.ok);
+  const sow = r.tasks.find(x => x.kind === 'sow');
+  assert.strictEqual(sow.title, '播種（ポットに直接）');
+  assert.ok(sow.detail.includes('ポリポット（ポット12個）'));
+  assert.strictEqual(r.slot.trays, 2);
+  const q = N.cleanPlanFields({ id: 'p2', container: 'bag', pots: '' });
+  assert.deepStrictEqual(q, { id: 'p2' });
+});
+
+t('植付日・植え方が無い計画は段取りに入れず、足りない項目を返す', () => {
+  const b = N.build([{ id: 'g', cropName: 'キャベツ', ridgeId: 'F1R1', startMonth: '2027-03', endMonth: '2027-06' }]);
+  assert.strictEqual(b.tasks.length, 0);
+  assert.deepStrictEqual(b.skipped[0].missing, ['植付日', '植え方']);
+});
+
+t('育苗システム（1枚）の取り合いを見つける', () => {
+  const b = N.build([
+    { id: 'h', cropName: 'トマト', ridgeId: 'F1R6', plantDate: '2027-04-25', method: 'seedling' },   // 2/24〜
+    { id: 'i', cropName: 'ナス', ridgeId: 'F1R5', plantDate: '2027-05-01', method: 'seedling' },     // 2/5〜
+    { id: 'j', cropName: 'キャベツ', ridgeId: 'F1R4', plantDate: '2027-03-20', method: 'seedling' }  // 簡易ハウス
+  ]);
+  assert.strictEqual(b.issues.length, 1);
+  const i = b.issues[0];
+  assert.strictEqual(i.place, 'system'); assert.strictEqual(i.need, 2);
+  assert.strictEqual(i.from, '2027-02-24'); assert.strictEqual(i.to, '2027-04-24');
+});
+
+t('年をまたぐ育苗どうしの取り合いも見つけ、関わる計画の id を返す', () => {
+  const b = N.build([
+    { id: 'y1', cropName: 'キャベツ', ridgeId: 'F1R6', plantDate: '2026-12-25', method: 'seedling', nurseryPlace: 'house', trays: 2 },
+    { id: 'y2', cropName: 'キャベツ', ridgeId: 'F1R5', plantDate: '2027-01-10', method: 'seedling', nurseryPlace: 'house', trays: 2 }
+  ]);
+  assert.strictEqual(b.issues.length, 1);
+  assert.deepStrictEqual(b.issues[0].planIds.sort(), ['y1', 'y2']);
+});
+
+t('同じ作物名の別の計画が続けて足りないとき、どちらの id も残す', () => {
+  const b = N.build([
+    { id: 'a1', cropName: 'キャベツ', ridgeId: 'F1R6', plantDate: '2027-01-05', method: 'seedling', nurseryPlace: 'house', trays: 2 },
+    { id: 'a2', cropName: 'キャベツ', ridgeId: 'F1R5', plantDate: '2027-01-05', method: 'seedling', nurseryPlace: 'house', trays: 2 },
+    { id: 'b1', cropName: 'キャベツ', ridgeId: 'F1R4', plantDate: '2027-02-06', method: 'seedling', nurseryPlace: 'house', trays: 2 },
+    { id: 'b2', cropName: 'キャベツ', ridgeId: 'F1R3', plantDate: '2027-02-06', method: 'seedling', nurseryPlace: 'house', trays: 2 }
+  ]);
+  const ids = [].concat.apply([], b.issues.map(i => i.planIds));
+  ['a1', 'a2', 'b1', 'b2'].forEach(id => assert.ok(ids.indexOf(id) >= 0, id));
+});
+
+t('保存前の掃除：空・数でない値は項目ごと外す', () => {
+  const q = N.cleanPlanFields({ id: 'k', count: '', nurseryDays: 'abc', trays: '2', warmDays: NaN, plantDate: '2027-1-1', method: 'x', nurseryPlace: 'house', u: undefined });
+  assert.deepStrictEqual(q, { id: 'k', trays: 2, nurseryPlace: 'house' });
+});
+
+// ---- 本体の読み込み（DOM・Firebase をまねる）----
+t('本体：計画フォームの育苗欄・育苗段取りの表示・保存', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'farm-management-complete.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  const el = () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, innerHTML: '', value: '' });
+  const store = {};
+  const ctx = {
+    console, setTimeout, clearTimeout, Date, JSON, Math, Object, Array, String, Number, Promise, Intl,
+    localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+    location: { hash: '#plan', href: '' }, navigator: { userAgent: 'node' },
+    alert: m => { throw new Error('alert: ' + m); }, confirm: () => true,
+    document: { getElementById: () => el(), addEventListener() {}, createElement: el, querySelector: () => null, querySelectorAll: () => [], body: el(), documentElement: el(), visibilityState: 'visible' },
+    innerWidth: 1200, addEventListener() {}, scrollTo() {},
+    firebase: { initializeApp() {}, auth: Object.assign(() => ({ onAuthStateChanged() {}, signInWithPopup: () => Promise.resolve() }), { GoogleAuthProvider: function () {} }), database: () => ({ ref: () => ({ once: () => Promise.resolve({ val: () => null }), set: () => Promise.resolve() }) }) }
+  };
+  ctx.window = ctx; ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'farm-common.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'nursery.js'), 'utf8'), ctx);
+  scripts.forEach(s => vm.runInContext(s + '\n;this.__app = { get s() { return appState; }, savePlan, renderNurseryPlan, renderNurseryFormFields, sanitizeRecords, render, nurserySetPlantDate };', ctx));
+  const A = ctx.__app;
+  // フォームに入れて保存
+  A.s.showPlanForm = true; A.s.planEditId = null;
+  A.s.planForm = { ridgeId: 'F2R6', cropName: 'ジャガイモ', cropFamily: 'ナス科', from: 0, to: 100, startMonth: '2027-03', endMonth: '2027-05', notes: '', plantDate: '2027-03-01', count: '20', warmDays: 28, nurseryDays: '', trays: '' };
+  const form = A.renderNurseryFormFields();
+  A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ナス', method: 'seedling', container: 'pot', pots: 8 });
+  assert.ok(A.renderNurseryFormFields().includes('ポット数'), 'ポットのときポット数の欄が出る');
+  A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ジャガイモ', method: '', container: '', pots: '' });
+  assert.ok(form.includes('浴光催芽'), 'フォームに段取りの下見が出る');
+  A.savePlan();
+  const saved = A.s.plans[A.s.plans.length - 1];
+  assert.strictEqual(saved.count, 20); assert.ok(!('nurseryDays' in saved)); assert.ok(!('trays' in saved));
+  assert.ok(!JSON.stringify(A.s.plans).includes('null'));
+  // 情報の足りない計画と、苗の計画
+  A.s.plans.push({ id: 'pl1', ridgeId: 'F1R1', cropName: 'トマト', cropFamily: 'ナス科', from: 0, to: 100, startMonth: '2027-04', endMonth: '2027-09', notes: '', plantDate: '2027-04-25', method: 'seedling', count: 'x' });
+  A.s.plans.push({ id: 'pl2', ridgeId: 'F1R2', cropName: 'キャベツ<b>', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2027-03', endMonth: '2027-06', notes: '' });
+  A.sanitizeRecords();
+  assert.ok(!('count' in A.s.plans.find(p => p.id === 'pl1')), '読み込み時の掃除で数でない株数を外す');
+  // 年をまたぐ取り合い：2027年の表示に、2026年12月植えとの取り合いも出る
+  A.s.plans.push({ id: 'y1', ridgeId: 'F1R6', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2026-12', endMonth: '2027-03', notes: '', plantDate: '2026-12-25', method: 'seedling', nurseryPlace: 'house', trays: 2 });
+  A.s.plans.push({ id: "y2');alert(1);('", ridgeId: 'F1R5', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2027-01', endMonth: '2027-04', notes: '', plantDate: '2027-01-10', method: 'seedling', nurseryPlace: 'house', trays: 2 });
+  const view = A.renderNurseryPlan(2027);
+  assert.ok(view.includes('簡易ビニールハウス</b>が'), '年をまたぐ取り合いを警告する');
+  assert.ok(!view.includes("('y2');alert(1)") && view.includes('&quot;y2'), '引用符を含む id を onclick で壊さない');
+  // 植付日を入れると作付け開始月がそろう
+  A.s.planForm = { ridgeId: 'F1R1', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2027-04', endMonth: '2027-06', notes: '' };
+  A.nurserySetPlantDate('2027-09-10');
+  assert.strictEqual(A.s.planForm.startMonth, '2027-04'); assert.strictEqual(A.s.planForm.endMonth, '2027-09');   // 早めの開始月は残し、終了月を広げる
+  A.s.planForm.startMonth = '2027-10';
+  A.nurserySetPlantDate('2027-09-10');
+  assert.strictEqual(A.s.planForm.startMonth, '2027-09');
+  assert.ok(view.includes('種いもを切る'));
+  assert.ok(view.includes('播種（育苗）'));
+  assert.ok(view.includes('段取りに入っていない計画（1件）'));
+  assert.ok(view.includes('キャベツ&lt;b&gt;') && !view.includes('キャベツ<b>'), '作物名をエスケープする');
+  A.s.planView = 'nursery'; A.s.tab = 'plan'; A.s.showPlanForm = true; A.s.planForm = Object.assign({}, A.s.plans[0]);
+  A.render();   // 画面全体を組み立てても止まらない
+});
+
+if (fail) { console.log(fail + ' 件の誤り'); process.exit(1); }
+console.log('すべて通りました');
