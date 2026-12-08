@@ -14,6 +14,18 @@ t('作物名から作物表を引く（かっこ書き・品種つき）', () =>
   assert.strictEqual(N.findCrop('謎の野菜'), null);
 });
 
+t('かっこの中の作物名も引き、語の途中に含むだけの名前は引かない', () => {
+  assert.strictEqual(N.findCrop('アンデスレッド(ジャガイモ)').key, 'ジャガイモ');
+  assert.strictEqual(N.methodOf({ cropName: 'アンデスレッド（ジャガイモ）' }), 'tuber');
+  assert.strictEqual(N.findCrop('長崎こがねジャガイモ').key, 'ジャガイモ');
+  assert.strictEqual(N.findCrop('ナスタチウム'), null);
+});
+
+t('低温期の日数は、その日数でまいた日が10〜3月のときだけ使う', () => {
+  const r = N.planTasks({ id: 'l', cropName: 'レタス', ridgeId: 'F1R6', plantDate: '2027-10-26', method: 'seedling' });
+  assert.strictEqual(r.days, 25);
+});
+
 t('苗：植付日から育苗日数をさかのぼって播種日を出す', () => {
   const r = N.planTasks({ id: 'a', cropName: 'トマト', ridgeId: 'F1R6', plantDate: '2027-04-25', method: 'seedling', count: 6 });
   assert.ok(r.ok);
@@ -79,6 +91,15 @@ t('育苗システム（1枚）の取り合いを見つける', () => {
   assert.strictEqual(i.from, '2027-02-24'); assert.strictEqual(i.to, '2027-04-24');
 });
 
+t('年をまたぐ育苗どうしの取り合いも見つけ、関わる計画の id を返す', () => {
+  const b = N.build([
+    { id: 'y1', cropName: 'キャベツ', ridgeId: 'F1R6', plantDate: '2026-12-25', method: 'seedling', nurseryPlace: 'house', trays: 2 },
+    { id: 'y2', cropName: 'キャベツ', ridgeId: 'F1R5', plantDate: '2027-01-10', method: 'seedling', nurseryPlace: 'house', trays: 2 }
+  ]);
+  assert.strictEqual(b.issues.length, 1);
+  assert.deepStrictEqual(b.issues[0].planIds.sort(), ['y1', 'y2']);
+});
+
 t('保存前の掃除：空・数でない値は項目ごと外す', () => {
   const q = N.cleanPlanFields({ id: 'k', count: '', nurseryDays: 'abc', trays: '2', warmDays: NaN, plantDate: '2027-1-1', method: 'x', nurseryPlace: 'house', u: undefined });
   assert.deepStrictEqual(q, { id: 'k', trays: 2, nurseryPlace: 'house' });
@@ -103,7 +124,7 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'farm-common.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'nursery.js'), 'utf8'), ctx);
-  scripts.forEach(s => vm.runInContext(s + '\n;this.__app = { get s() { return appState; }, savePlan, renderNurseryPlan, renderNurseryFormFields, sanitizeRecords, render };', ctx));
+  scripts.forEach(s => vm.runInContext(s + '\n;this.__app = { get s() { return appState; }, savePlan, renderNurseryPlan, renderNurseryFormFields, sanitizeRecords, render, nurserySetPlantDate };', ctx));
   const A = ctx.__app;
   // フォームに入れて保存
   A.s.showPlanForm = true; A.s.planEditId = null;
@@ -122,7 +143,16 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   A.s.plans.push({ id: 'pl2', ridgeId: 'F1R2', cropName: 'キャベツ<b>', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2027-03', endMonth: '2027-06', notes: '' });
   A.sanitizeRecords();
   assert.ok(!('count' in A.s.plans.find(p => p.id === 'pl1')), '読み込み時の掃除で数でない株数を外す');
+  // 年をまたぐ取り合い：2027年の表示に、2026年12月植えとの取り合いも出る
+  A.s.plans.push({ id: 'y1', ridgeId: 'F1R6', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2026-12', endMonth: '2027-03', notes: '', plantDate: '2026-12-25', method: 'seedling', nurseryPlace: 'house', trays: 2 });
+  A.s.plans.push({ id: "y2');alert(1);('", ridgeId: 'F1R5', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2027-01', endMonth: '2027-04', notes: '', plantDate: '2027-01-10', method: 'seedling', nurseryPlace: 'house', trays: 2 });
   const view = A.renderNurseryPlan(2027);
+  assert.ok(view.includes('簡易ビニールハウス</b>が'), '年をまたぐ取り合いを警告する');
+  assert.ok(!view.includes("('y2');alert(1)") && view.includes('&quot;y2'), '引用符を含む id を onclick で壊さない');
+  // 植付日を入れると作付け開始月がそろう
+  A.s.planForm = { ridgeId: 'F1R1', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: '2027-04', endMonth: '2027-06', notes: '' };
+  A.nurserySetPlantDate('2027-09-10');
+  assert.strictEqual(A.s.planForm.startMonth, '2027-09'); assert.strictEqual(A.s.planForm.endMonth, '2027-09');
   assert.ok(view.includes('種いもを切る'));
   assert.ok(view.includes('播種（育苗）'));
   assert.ok(view.includes('段取りに入っていない計画（1件）'));

@@ -73,17 +73,26 @@
     return s.replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, '');
   }
 
+  // 作物名から作物表を引く。かっこを外した名前・かっこの中・空白などで区切った語のそれぞれで、
+  // ①完全に一致 ②語の終わりが作物名（「長崎こがねジャガイモ」）の順に探す。
+  // 語の途中に含むだけのもの（「ナスタチウム」の「ナス」）は一致にしない
   function findCrop(name) {
-    var n = norm(name);
-    if (!n) return null;
-    var i, j;
-    for (i = 0; i < CROPS.length; i++) if (CROPS[i].names.indexOf(n) >= 0) return CROPS[i];
-    // 「スナップエンドウ ニムバス」「アンデスレッド(ジャガイモ)」のように名前を含むもの（長い名前から）
+    var raw = String(name == null ? '' : name);
+    if (raw.normalize) raw = raw.normalize('NFKC');
+    var cands = [norm(raw)];
+    raw.split(/[\s()（）・、,\/]+/).forEach(function (w) { if (w && cands.indexOf(w) < 0) cands.push(w); });
+    cands = cands.filter(Boolean);
+    if (!cands.length) return null;
+    var i, j, k;
+    for (k = 0; k < cands.length; k++)
+      for (i = 0; i < CROPS.length; i++) if (CROPS[i].names.indexOf(cands[k]) >= 0) return CROPS[i];
     var best = null, bestLen = 0;
-    for (i = 0; i < CROPS.length; i++) {
-      for (j = 0; j < CROPS[i].names.length; j++) {
-        var c = CROPS[i].names[j];
-        if (c.length > bestLen && n.indexOf(c) >= 0) { best = CROPS[i]; bestLen = c.length; }
+    for (k = 0; k < cands.length; k++) {
+      for (i = 0; i < CROPS.length; i++) {
+        for (j = 0; j < CROPS[i].names.length; j++) {
+          var c = CROPS[i].names[j], w = cands[k];
+          if (c.length > bestLen && w.length > c.length && w.slice(-c.length) === c) { best = CROPS[i]; bestLen = c.length; }
+        }
       }
     }
     return best;
@@ -115,9 +124,10 @@
     var own = posInt(plan.nurseryDays);
     if (own) return { days: own, from: '計画で入力' };
     if (!crop || !crop.days) return { days: null, from: '' };
+    // 低温期の日数でまいた日が10〜3月に入るときだけ低温期の値を使う
     if (crop.daysCold && isDate(plan.plantDate)) {
-      var sowGuess = addDays(plan.plantDate, -crop.days);
-      if (isColdMonth(month(sowGuess))) return { days: crop.daysCold, from: crop.src };
+      var sowCold = addDays(plan.plantDate, -crop.daysCold);
+      if (isColdMonth(month(sowCold))) return { days: crop.daysCold, from: crop.src };
     }
     return { days: crop.days, from: crop.src };
   }
@@ -210,15 +220,16 @@
         var on = list.filter(function (s) { return s.from <= a && s.to > a; });
         var need = on.reduce(function (t, s) { return t + s.trays; }, 0);
         var names = on.map(function (s) { return s.cropName; });
+        var ids = on.map(function (s) { return s.planId; });
         if (need > cap) {
           var sig = names.slice().sort().join('|') + '#' + need;
           if (cur && cur.sig === sig && cur.toEx === a) { cur.toEx = b; }
-          else { cur = { place: key, from: a, toEx: b, need: need, cap: cap, crops: names, sig: sig }; out.push(cur); }
+          else { cur = { place: key, from: a, toEx: b, need: need, cap: cap, crops: names, planIds: ids, sig: sig }; out.push(cur); }
         } else cur = null;
       }
     });
     return out.map(function (o) {
-      return { place: o.place, from: o.from, to: addDays(o.toEx, -1), need: o.need, cap: o.cap, crops: o.crops };
+      return { place: o.place, from: o.from, to: addDays(o.toEx, -1), need: o.need, cap: o.cap, crops: o.crops, planIds: o.planIds };
     });
   }
 
