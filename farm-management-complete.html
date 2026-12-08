@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
-  <script src="nursery.js?v=20261209b"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
+  <script src="nursery.js?v=20261209c"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
@@ -658,7 +658,7 @@
       if (!Number.isFinite(f.from)) f.from = 0;
       if (!Number.isFinite(f.to)) f.to = 100;
       if (f.from < 0 || f.to > 100 || f.from >= f.to) { alert('区間は 0〜100% で「開始 < 終了」にしてください（現在：' + f.from + '〜' + f.to + '%）'); return; }
-      if (f.startMonth > f.endMonth) { alert('収穫終了月は作付け開始月より後にしてください'); return; }
+      if (f.startMonth > f.endMonth) { alert('収穫終了月は作付け開始月と同じ月か、それより後にしてください'); return; }
       if (/^\d{4}-\d{2}-\d{2}$/.test(f.plantDate || '')) {
         const pm = f.plantDate.substring(0, 7);
         if ((pm < f.startMonth || pm > f.endMonth) &&
@@ -693,7 +693,7 @@
       const plan = appState.plans.find(p => p.id === planId);
       if (!plan) return;
       if (!confirm(`「${plan.cropName}」の計画を作付け実績に変換しますか？\n計画は削除され、栽培中として記録されます。`)) return;
-      // 植付日は今日なので、年と季節も今日から決める（year は植付日の年に統一している）
+      // 年と季節は、決めた植付日から決める（year は植付日の年に統一している）
       // 計画に植付日があり今日までなら、それを植付日にする（無ければ今日）
       const plantDate = (/^\d{4}-\d{2}-\d{2}$/.test(plan.plantDate || '') && plan.plantDate <= todayStr()) ? plan.plantDate : todayStr();
       const startYear = parseInt(plantDate.substring(0, 4));
@@ -709,7 +709,8 @@
         from: plan.from,
         to: plan.to,
         plantDate: plantDate,
-        harvestDate: plan.endMonth ? plan.endMonth + '-28' : '',
+        // 収穫予定は終了月の28日。植付日より前になるときは空にする
+        harvestDate: (plan.endMonth && plan.endMonth + '-28' >= plantDate) ? plan.endMonth + '-28' : '',
         year: startYear,
         season: season,
         status: 'active',
@@ -791,13 +792,15 @@
         '<button class="no-print" onclick="nurseryEditPlan(' + nurseryJsArg(t.planId) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button>' +
       '</div>';
     }
-    // 植付日を入れたら、作付け開始月をその月にそろえる（収穫終了月が前なら同じ月に）。連作の点検やガントが植付日とずれないように
+    // 植付日を入れたら、作付け期間が植付の月を含むように広げる（開始月が空か後なら植付の月に、終了月が空か前なら植付の月に）。
+    // 畝の準備などで開始月を早めにしてあるときは、そのまま残す
     function nurserySetPlantDate(v) {
       const f = appState.planForm;
       f.plantDate = v;
       if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-        f.startMonth = v.substring(0, 7);
-        if (!f.endMonth || f.endMonth < f.startMonth) f.endMonth = f.startMonth;
+        const pm = v.substring(0, 7);
+        if (!f.startMonth || f.startMonth > pm) f.startMonth = pm;
+        if (!f.endMonth || f.endMonth < pm) f.endMonth = pm;
       }
       render();
     }

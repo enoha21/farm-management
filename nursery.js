@@ -74,8 +74,8 @@
   }
 
   // 作物名から作物表を引く。かっこを外した名前・かっこの中・空白などで区切った語のそれぞれで、
-  // ①完全に一致 ②語の終わりが作物名（「長崎こがねジャガイモ」）の順に探す。
-  // 語の途中に含むだけのもの（「ナスタチウム」の「ナス」）は一致にしない
+  // ①完全に一致 ②語の終わりが作物名（「長崎こがねジャガイモ」）③語の頭が作物名で、続く文字がカタカナでない
+  // （「ジャガイモ男爵」「トマト桃太郎」）の順に探す。「ナスタチウム」のように作物名の後にカタカナが続くものは別の名前とみなす
   function findCrop(name) {
     var raw = String(name == null ? '' : name);
     if (raw.normalize) raw = raw.normalize('NFKC');
@@ -92,6 +92,15 @@
         for (j = 0; j < CROPS[i].names.length; j++) {
           var c = CROPS[i].names[j], w = cands[k];
           if (c.length > bestLen && w.length > c.length && w.slice(-c.length) === c) { best = CROPS[i]; bestLen = c.length; }
+        }
+      }
+    }
+    if (best) return best;
+    for (k = 0; k < cands.length; k++) {
+      for (i = 0; i < CROPS.length; i++) {
+        for (j = 0; j < CROPS[i].names.length; j++) {
+          var c2 = CROPS[i].names[j], w2 = cands[k];
+          if (c2.length > bestLen && w2.length > c2.length && w2.indexOf(c2) === 0 && !/[\u30A0-\u30FF]/.test(w2.charAt(c2.length))) { best = CROPS[i]; bestLen = c2.length; }
         }
       }
     }
@@ -124,10 +133,11 @@
     var own = posInt(plan.nurseryDays);
     if (own) return { days: own, from: '計画で入力' };
     if (!crop || !crop.days) return { days: null, from: '' };
-    // 低温期の日数でまいた日が10〜3月に入るときだけ低温期の値を使う
+    // 決め方：ふつうの日数でまいたとしたときの播種日が10〜3月なら、低温期の値を使う
+    // （その結果、播種日が9月下旬にずれることがある。育苗の大半が10月以降の低い気温になるため長いほうを取る）
     if (crop.daysCold && isDate(plan.plantDate)) {
-      var sowCold = addDays(plan.plantDate, -crop.daysCold);
-      if (isColdMonth(month(sowCold))) return { days: crop.daysCold, from: crop.src };
+      var sowWarm = addDays(plan.plantDate, -crop.days);
+      if (isColdMonth(month(sowWarm))) return { days: crop.daysCold, from: crop.src };
     }
     return { days: crop.days, from: crop.src };
   }
@@ -222,7 +232,7 @@
         var names = on.map(function (s) { return s.cropName; });
         var ids = on.map(function (s) { return s.planId; });
         if (need > cap) {
-          var sig = names.slice().sort().join('|') + '#' + need;
+          var sig = ids.slice().sort().join('|') + '#' + need;   // 同じ計画の組だけをつなげる（別の計画の id を落とさない）
           if (cur && cur.sig === sig && cur.toEx === a) { cur.toEx = b; }
           else { cur = { place: key, from: a, toEx: b, need: need, cap: cap, crops: names, planIds: ids, sig: sig }; out.push(cur); }
         } else cur = null;
