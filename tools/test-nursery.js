@@ -147,6 +147,8 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   const form = A.renderNurseryFormFields();
   A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ナス', method: 'seedling', container: 'pot', pots: 8 });
   assert.ok(A.renderNurseryFormFields().includes('ポット数'), 'ポットのときポット数の欄が出る');
+  A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ミズナ', method: 'seedling', container: 'pot', pots: 20, nurseryDays: '' });
+  assert.ok(A.renderNurseryFormFields().includes('この作物は表に値がありません'), '表に日数が無い作物は育苗日数を必須として目立たせる');
   A.s.planForm = Object.assign({}, A.s.planForm, { cropName: 'ジャガイモ', method: '', container: '', pots: '' });
   assert.ok(form.includes('浴光催芽'), 'フォームに段取りの下見が出る');
   A.savePlan();
@@ -174,6 +176,7 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   assert.ok(view.includes('種いもを切る'));
   assert.ok(view.includes('播種（育苗）'));
   assert.ok(view.includes('段取りに入っていない計画（1件）'));
+  assert.ok(view.indexOf('段取りに入っていない計画') < view.indexOf('これから2週間'), '足りない計画の知らせを上に出す');
   assert.ok(view.includes('キャベツ&lt;b&gt;') && !view.includes('キャベツ<b>'), '作物名をエスケープする');
   A.s.planView = 'nursery'; A.s.tab = 'plan'; A.s.showPlanForm = true; A.s.planForm = Object.assign({}, A.s.plans[0]);
   A.render();   // 画面全体を組み立てても止まらない

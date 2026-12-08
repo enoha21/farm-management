@@ -29,8 +29,9 @@
       note: '本葉2〜3枚で定植（低温期は大苗）', src: '農水省 野菜栽培技術指針（レタス）／長野県 葉洋菜類の温度管理' },
     { key: 'ハクサイ', names: ['ハクサイ', '白菜', 'はくさい'], days: null, germ: '18〜22℃', germMin: 18,
       note: '', src: '長野県 葉洋菜類の温度管理（育苗日数の記載なし）' },
-    { key: 'ミズナ', names: ['ミズナ', '水菜', 'みずな'], days: null, germ: null, germMin: null,
-      note: '本葉4〜4.5枚で定植', src: 'マルタネ ミズナ栽培マニュアル（育苗日数・発芽適温の記載なし）' },
+    // germMin は入れない：自動の場所決めで1枚しかない育苗システムに回さないため（寒さに強い葉物。加温したいときは計画で場所を選ぶ）
+    { key: 'ミズナ', names: ['ミズナ', '水菜', 'みずな'], days: null, germ: '20〜25℃', germMin: null,
+      note: '本葉2枚で1本に間引き、本葉4〜5枚で定植', src: 'タキイ ミズナ・ミブナ栽培マニュアル（育苗日数の記載なし）' },
     { key: 'エンドウ', names: ['エンドウ', 'スナップエンドウ', 'スナックエンドウ', 'サヤエンドウ', '絹さや', '絹サヤ', 'グリーンピース', '実エンドウ'], days: 30, germ: '18〜20℃', germMin: 18,
       note: '6cmポット、本葉3〜4枚で定植', src: 'タキイ エンドウ栽培マニュアル' },
     { key: 'タマネギ', names: ['タマネギ', '玉ねぎ', '玉葱', 'たまねぎ'], days: 55, germ: '15〜20℃', germMin: 15,
@@ -275,7 +276,7 @@
 
   var api = {
     CROPS: CROPS, TUBER: TUBER, PLACES: PLACES, METHODS: METHODS, CONTAINERS: CONTAINERS,
-    findCrop: findCrop, methodOf: methodOf, planTasks: planTasks, build: build,
+    findCrop: findCrop, methodOf: methodOf, posInt: posInt, planTasks: planTasks, build: build,
     capacityIssues: capacityIssues, cleanPlanFields: cleanPlanFields, addDays: addDays, diffDays: diffDays
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
