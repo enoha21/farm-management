@@ -132,6 +132,8 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   container: "pot",        // 'tray'（セルトレイ）|'pot'（ポリポット）|'tray-pot'（トレーにまいて鉢上げ）。空＝tray
   pots: 12,                // ポット数（ポットのとき）
   warmDays: 28,            // 種いもの温蔵日数（空＝温蔵しない）
+  sowFrom: "08-1", sowTo: "09-2",   // 種袋のまき時（旬：MM-1上旬/2中旬/3下旬。2つそろわないと保存前に外す、2026-12-09）
+  plantFrom: "09-1", plantTo: "10-1", // 種袋の植え時（同じ）
   nurseryDone: { sow: "2026-08-12" } // 済ませた日（2026-12-09）。キーは Nursery.TASK_KINDS（warm/light/cut/sow/plant）、値は日付だけ。空なら項目ごと外す
 }
 ```
@@ -244,7 +246,10 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 - 本体は nursery.js が読めなくても止まらない（`typeof Nursery` で確かめる）。nursery.js を変えたら本体の `?v=` を変える。onclick に計画の id を入れるときは `nurseryJsArg`。植付日を入れると作付け期間が植付の月を含むように広げる（早めの開始月は残す、`nurserySetPlantDate`）。場所の取り合いは全計画で数えて年で絞る（年をまたぐ育苗も比べる）
 - 育苗タブ（2026-12-09）：計画の追加・編集は作付け計画タブのフォームを使い、`appState.planReturn={id,tab:'nursery'}` で保存・キャンセル後に育苗タブへ戻す（`planReturnTab`・`cancelPlanForm`。作付け計画タブを離れたら忘れる）
 - 済の印：`nurseryMark(planId, kind)` で `plan.nurseryDone[kind]=todayStr()`、`nurseryUnmark` で外す。定植（苗）・播種（直まき）は「植えた」「まいた」で既存の `convertPlanToPlanting`（確認あり・計画は実績へ移る）
-- 点検：`node tools/test-nursery.js`（DOM・Firebase をまねて本体の欄・表示・保存、育苗タブ・済の印・編集から戻るも確かめる）
+- 霜と種袋の時期（2026-12-09）：`FROST`＝気象庁 大分の平年値（終霜3/20〔参考値〕・初霜12/8）。作物表の `frost` は県の晩霜・低温対策の資料で名前が挙がった作物だけ（出典を書く。エダマメ等は未確認で空）。
+  霜に弱い作物を畑に出す日（苗は定植日・直まきは播種日。種いもは出さない）が終霜より前か初霜以後なら、作業の `warns` に注意を入れる。
+  まき時・植え時は品種で違うので作物表に入れず、計画ごとに種袋の時期を旬で入れる（外れると注意）。のちにミニPCの Gemini 係が品種ごとの下書きを作る予定
+- 点検：`node tools/test-nursery.js`（DOM・Firebase をまねて本体の欄・表示・保存、育苗タブ・済の印・編集から戻る・霜と種袋の時期も確かめる）
 
 ## 農薬管理ページ（pesticide.html）
 

@@ -8,18 +8,19 @@
   //  days：育苗日数（播種→定植）。daysCold：10〜3月にまくときの日数（出典に低温期の値があるものだけ）
   //  germ：発芽適温の表示。germMin：発芽適温の下限（加温が要るかの判定に使う）
   //  note：苗の仕上がりの目安
+  //  frost：霜に弱い作物の出典（県の晩霜・低温対策の資料で名前が挙がっているものだけ。無いものは確かめていない）
   var CROPS = [
-    { key: 'トマト', names: ['トマト', 'ミニトマト', '中玉トマト', '大玉トマト'], days: 60, germ: '20〜30℃', germMin: 20,
+    { key: 'トマト', names: ['トマト', 'ミニトマト', '中玉トマト', '大玉トマト'], frost: '長野県「低温と遅霜に関わる農作物への技術対策」（H22.5.11）／茨城県「晩霜・低温対策について」（R4.4.4）', days: 60, germ: '20〜30℃', germMin: 20,
       note: '本葉3枚ほどで鉢上げ', src: 'タキイ「育苗のポイント・コツ 果菜類の種まき」' },
-    { key: 'ナス', names: ['ナス', 'なす', '茄子', '長ナス', '米ナス'], days: 85, daysText: '80〜90日', germ: '20〜30℃', germMin: 20,
+    { key: 'ナス', names: ['ナス', 'なす', '茄子', '長ナス', '米ナス'], frost: '栃木県 芳賀農業振興事務所「夏秋なす 育苗後半から定植までの管理」（R4.5）', days: 85, daysText: '80〜90日', germ: '20〜30℃', germMin: 20,
       note: '', src: 'タキイ「育苗のポイント・コツ 果菜類の種まき」' },
-    { key: 'ピーマン', names: ['ピーマン', 'パプリカ', 'シシトウ', 'ししとう', 'トウガラシ', '唐辛子', '万願寺'], days: null, germ: '28〜30℃', germMin: 28,
+    { key: 'ピーマン', names: ['ピーマン', 'パプリカ', 'シシトウ', 'ししとう', 'トウガラシ', '唐辛子', '万願寺'], frost: '長野県「低温と遅霜に関わる農作物への技術対策」（H22.5.11）', days: null, germ: '28〜30℃', germMin: 28,
       note: '12〜15cmポットに鉢上げし、1番花が開く3〜4日前に定植', src: '長野県 果菜類の温度管理／タキイ ピーマン栽培マニュアル（育苗日数の記載なし）' },
-    { key: 'キュウリ', names: ['キュウリ', 'きゅうり', '胡瓜'], days: 30, germ: '25〜30℃', germMin: 25,
+    { key: 'キュウリ', names: ['キュウリ', 'きゅうり', '胡瓜'], frost: '長野県「低温と遅霜に関わる農作物への技術対策」（H22.5.11）', days: 30, germ: '25〜30℃', germMin: 25,
       note: '', src: 'タキイ「育苗のポイント・コツ 果菜類の種まき」' },
-    { key: 'スイカ', names: ['スイカ', 'すいか', '小玉スイカ'], days: 30, germ: '25〜30℃', germMin: 25,
+    { key: 'スイカ', names: ['スイカ', 'すいか', '小玉スイカ'], frost: '長野県「低温と遅霜に関わる農作物への技術対策」（H22.5.11）／茨城県「晩霜・低温対策について」（R4.4.4）', days: 30, germ: '25〜30℃', germMin: 25,
       note: '接ぎ木苗は10〜20日長くかかる', src: 'タキイ「育苗のポイント・コツ 果菜類の種まき」' },
-    { key: 'カボチャ', names: ['カボチャ', 'かぼちゃ', '南瓜', 'ズッキーニ'], days: 30, germ: '25〜30℃', germMin: 25,
+    { key: 'カボチャ', names: ['カボチャ', 'かぼちゃ', '南瓜', 'ズッキーニ'], frost: '茨城県「晩霜・低温対策について」（R4.4.4）', days: 30, germ: '25〜30℃', germMin: 25,
       note: '', src: 'タキイ「育苗のポイント・コツ 果菜類の種まき」' },
     { key: 'キャベツ', names: ['キャベツ', 'きゃべつ', '芽キャベツ'], days: 25, daysCold: 32, daysText: 'セル苗25〜30日、低温期30〜35日', germ: '15〜30℃', germMin: 15,
       note: '本葉2.5〜3.5枚で定植', src: '農水省 野菜栽培技術指針（キャベツ）／長野県 葉洋菜類の温度管理' },
@@ -38,7 +39,7 @@
       note: 'ポットまきは本葉3〜4枚で定植', src: 'タキイ タマネギ栽培マニュアル' },
     { key: 'ネギ', names: ['ネギ', '長ネギ', '白ネギ', '葉ネギ', '九条ネギ'], days: null, germ: '18〜20℃', germMin: 18,
       note: '', src: '長野県 葉洋菜類の温度管理（育苗日数の記載なし）' },
-    { key: 'トウモロコシ', names: ['トウモロコシ', 'とうもろこし', 'スイートコーン'], days: null, germ: '32〜36℃', germMin: 32,
+    { key: 'トウモロコシ', names: ['トウモロコシ', 'とうもろこし', 'スイートコーン'], frost: '長野県「低温と遅霜に関わる農作物への技術対策」（H22.5.11）／茨城県「晩霜・低温対策について」（R4.4.4）', days: null, germ: '32〜36℃', germMin: 32,
       note: '', src: '長野県 果菜類の温度管理（育苗日数の記載なし）' },
     { key: 'エダマメ', names: ['エダマメ', '枝豆', 'えだまめ'], days: null, germ: '30〜35℃', germMin: 30,
       note: '', src: '長野県 果菜類の温度管理（育苗日数の記載なし）' },
@@ -61,6 +62,33 @@
     house: { name: '簡易ビニールハウス', short: '簡易ハウス', icon: '🏠', cap: 3 },
     carport: { name: 'カーポート下', short: 'カーポート下', icon: '🅿️', cap: null }
   };
+
+  // 霜の平年日（気象庁 大分〔大分地方気象台〕の平年値。2026-12-09 確認）。終日は「参考値」の印付き。
+  // 大分市の値なので、標高や地形がちがう畑とは日がずれることがある
+  var FROST = {
+    last: '03-20', first: '12-08',
+    src: '気象庁 平年値（大分）霜の終日3月20日〔1991〜2019・参考値〕／初日12月8日〔1991〜2020〕'
+  };
+
+  // 種袋のまき時・植え時（旬で入れる。'03-2'＝3月中旬）。計画ごとに種袋を見て入れる（品種で違うため作物表には入れない）
+  var WIN_FIELDS = [['sowFrom', 'sowTo'], ['plantFrom', 'plantTo']];
+  function isJun(v) { return typeof v === 'string' && /^(0[1-9]|1[0-2])-[123]$/.test(v); }
+  function junOf(day) { var d = parseInt(day.substring(8, 10), 10); return day.substring(5, 7) + '-' + (d <= 10 ? 1 : d <= 20 ? 2 : 3); }
+  function junIdx(j) { return (parseInt(j.substring(0, 2), 10) - 1) * 3 + parseInt(j.charAt(3), 10) - 1; }
+  function junLabel(j) { return parseInt(j.substring(0, 2), 10) + '月' + ['上旬', '中旬', '下旬'][parseInt(j.charAt(3), 10) - 1]; }
+  // from〜to（年をまたいでもよい）に day が入るか。from・to のどちらかが無ければ null（比べない）
+  function inWindow(from, to, day) {
+    if (!isJun(from) || !isJun(to) || !isDate(day)) return null;
+    var a = junIdx(from), b = junIdx(to), x = junIdx(junOf(day));
+    return a <= b ? (x >= a && x <= b) : (x >= a || x <= b);
+  }
+  // 霜に弱い作物を畑に出す日が、平年の霜の時期に入るか（'last'：終霜より前、'first'：初霜以後、''：入らない）
+  function frostRisk(day) {
+    var md = day.substring(5);
+    if (md < FROST.last) return 'last';
+    if (md >= FROST.first) return 'first';
+    return '';
+  }
 
   var METHODS = { seedling: '苗を作って植える', direct: '畑に直まき', tuber: '種いもを植える' };
 
@@ -169,10 +197,26 @@
     var base = { planId: plan.id, cropName: name, ridgeId: plan.ridgeId, method: res.method };
     // 済の印（育苗タブの「済」で付ける。値は済ませた日）
     var doneMap = (plan.nurseryDone && typeof plan.nurseryDone === 'object') ? plan.nurseryDone : {};
-    function push(t) { res.tasks.push(Object.assign({}, base, t, { done: isDate(doneMap[t.kind]) ? doneMap[t.kind] : '' })); }
+    function push(t) { res.tasks.push(Object.assign({}, base, t, { done: isDate(doneMap[t.kind]) ? doneMap[t.kind] : '', warns: t.warns || [] })); }
+    // 注意書き：種袋の時期から外れる、霜に弱い作物を霜の時期に畑へ出す
+    function winWarn(kind, day) {
+      var f = kind === 'sow' ? plan.sowFrom : plan.plantFrom, t = kind === 'sow' ? plan.sowTo : plan.plantTo;
+      if (inWindow(f, t, day) === false) return '種袋の' + (kind === 'sow' ? 'まき時' : '植え時') + '（' + junLabel(f) + '〜' + junLabel(t) + '）から外れています';
+      return '';
+    }
+    function fieldWarns(kind, day) {   // 畑に出す日（定植・直まき・植え付け）の注意
+      var w = [], ww = winWarn(kind, day);
+      if (ww) w.push(ww);
+      if (crop && crop.frost) {
+        var r = frostRisk(day);
+        if (r === 'last') w.push('霜に弱い作物です。大分市の平年の霜の終わり（3月20日ごろ）より前に畑へ出ます。霜よけを用意するか、日を遅らせてください');
+        if (r === 'first') w.push('霜に弱い作物です。大分市の平年の初霜（12月8日ごろ）より後に畑へ出ます');
+      }
+      return w;
+    }
 
     if (res.method === 'direct') {
-      push({ date: pd, kind: 'sow', title: '播種（直まき）', detail: count ? count + '株分' : '' });
+      push({ date: pd, kind: 'sow', title: '播種（直まき）', detail: count ? count + '株分' : '', warns: fieldWarns('sow', pd) });
       res.ok = true; return res;
     }
 
@@ -188,7 +232,7 @@
         detail: '直射日光に当て、7〜10日ごとに上下を返す。30日以上は種いもが老化する' });
       push({ date: cut, kind: 'cut', title: '種いもを切る（1片50g目安）',
         detail: '芽が4〜5mmになっていれば切る。切り口を4日ほど乾かす' + (count ? '。' + count + '株分' : '') });
-      push({ date: pd, kind: 'plant', title: '植え付け', detail: count ? count + '株' : '' });
+      push({ date: pd, kind: 'plant', title: '植え付け', detail: count ? count + '株' : '', warns: (function () { var w = winWarn('plant', pd); return w ? [w] : []; })() });
       res.ok = true; return res;
     }
 
@@ -208,8 +252,9 @@
     detail.push(P.short + (place.auto ? '（自動' + (place.why ? '：' + place.why : '') + '）' : '') + '・トレー' + trays + '枚分の場所');
     if (count) detail.push(count + '株分');
     if (crop && crop.note) detail.push(crop.note);
-    push({ date: sow, kind: 'sow', title: cont === 'pot' ? '播種（ポットに直接）' : '播種（育苗）', detail: detail.join('／'), place: place.key, icon: P.icon });
-    push({ date: pd, kind: 'plant', title: '定植', detail: count ? count + '株' : '' });
+    var sw = winWarn('sow', sow);
+    push({ date: sow, kind: 'sow', title: cont === 'pot' ? '播種（ポットに直接）' : '播種（育苗）', detail: detail.join('／'), place: place.key, icon: P.icon, warns: sw ? [sw] : [] });
+    push({ date: pd, kind: 'plant', title: '定植', detail: count ? count + '株' : '', warns: fieldWarns('plant', pd) });
     res.slot = { place: place.key, from: sow, to: pd, trays: trays, planId: plan.id, cropName: name, container: cont };
     res.days = nd.days; res.daysFrom = nd.from;
     res.ok = true; return res;
@@ -274,6 +319,10 @@
     if ('method' in q && !METHODS[q.method]) delete q.method;
     if ('nurseryPlace' in q && !PLACES[q.nurseryPlace]) delete q.nurseryPlace;
     if ('container' in q && !CONTAINERS[q.container]) delete q.container;
+    WIN_FIELDS.forEach(function (pair) {   // まき時・植え時は2つそろって正しいときだけ残す
+      if (!(pair[0] in q) && !(pair[1] in q)) return;
+      if (!isJun(q[pair[0]]) || !isJun(q[pair[1]])) { delete q[pair[0]]; delete q[pair[1]]; }
+    });
     if ('nurseryDone' in q) {
       var dn = {}, src = q.nurseryDone;
       if (src && typeof src === 'object') TASK_KINDS.forEach(function (k) { if (isDate(src[k])) dn[k] = src[k]; });
@@ -287,7 +336,7 @@
     CROPS: CROPS, TUBER: TUBER, PLACES: PLACES, METHODS: METHODS, CONTAINERS: CONTAINERS,
     findCrop: findCrop, methodOf: methodOf, posInt: posInt, planTasks: planTasks, build: build,
     capacityIssues: capacityIssues, cleanPlanFields: cleanPlanFields, addDays: addDays, diffDays: diffDays,
-    TASK_KINDS: TASK_KINDS
+    TASK_KINDS: TASK_KINDS, FROST: FROST, inWindow: inWindow, junLabel: junLabel, frostRisk: frostRisk
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Nursery = api;

@@ -130,6 +130,24 @@ t('済の印：作業に済ませた日が付き、掃除で日付でない値�
   assert.deepStrictEqual(N.cleanPlanFields({ id: 'm', nurseryDone: 'abc' }), { id: 'm' });
 });
 
+t('霜と種袋の時期：霜に弱い作物を霜の時期に畑へ出すと注意、種袋の時期から外れると注意', () => {
+  const r = N.planTasks({ id: 'f', cropName: 'トマト', plantDate: '2027-03-10', method: 'seedling', sowFrom: '02-1', sowTo: '03-1', plantFrom: '03-1', plantTo: '03-2' });
+  const sow = r.tasks.find(x => x.kind === 'sow'), pl = r.tasks.find(x => x.kind === 'plant');
+  assert.ok(sow.warns.some(w => w.includes('種袋のまき時（2月上旬〜3月上旬）')), '1/9まきは種袋の時期から外れる');
+  assert.ok(pl.warns.some(w => w.includes('霜の終わり')), '3/10の定植は終霜より前');
+  assert.ok(!pl.warns.some(w => w.includes('植え時')), '3月上旬は植え時に入る');
+  assert.deepStrictEqual(N.planTasks({ id: 'g', cropName: 'トマト', plantDate: '2027-04-25', method: 'seedling' }).tasks.find(x => x.kind === 'plant').warns, []);
+  assert.deepStrictEqual(N.planTasks({ id: 'h', cropName: 'キャベツ', plantDate: '2027-03-01', method: 'seedling' }).tasks.find(x => x.kind === 'plant').warns, [], '霜の資料に無い作物には出さない');
+  assert.ok(N.planTasks({ id: 'i', cropName: 'トウモロコシ', plantDate: '2027-03-15', method: 'direct' }).tasks[0].warns.some(w => w.includes('霜')), '直まきもまく日で見る');
+  assert.strictEqual(N.inWindow('11-1', '02-3', '2027-01-15'), true, '年をまたぐ時期');
+  assert.strictEqual(N.inWindow('11-1', '02-3', '2027-03-01'), false);
+  assert.strictEqual(N.inWindow('03-2', '', '2027-03-15'), null, '片方だけなら比べない');
+  assert.strictEqual(N.inWindow('03-2', '03-2', '2027-03-11'), true, '11日は中旬');
+  assert.strictEqual(N.inWindow('03-2', '03-2', '2027-03-21'), false, '21日は下旬');
+  assert.deepStrictEqual(N.cleanPlanFields({ id: 1, sowFrom: '03-2', sowTo: 'x', plantFrom: '04-1', plantTo: '05-3' }), { id: 1, plantFrom: '04-1', plantTo: '05-3' });
+  assert.deepStrictEqual(N.cleanPlanFields({ id: 1, sowFrom: '13-1', sowTo: '04-1' }), { id: 1 });
+});
+
 // ---- 本体の読み込み（DOM・Firebase をまねる）----
 t('本体：計画フォームの育苗欄・育苗段取りの表示・保存', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'farm-management-complete.html'), 'utf8');
@@ -256,6 +274,18 @@ t('本体：育苗タブ・済の印・予定日を過ぎた作業・編集か�
   vm.runInContext("authLoading = false; currentUser = { uid: 'test', displayName: 'テスト' };", ctx);
   A.s.tab = 'nursery'; A.render();
   assert.ok(app.innerHTML.includes('🌱 育苗') && app.innerHTML.includes('植え付けの年'), '育苗タブを画面全体として組み立てられる');
+  assert.ok(app.innerHTML.includes('霜の平年日'), '霜の平年日の案内');
+  // 計画フォームの種袋の時期の欄と、外れたときの注意
+  A.s.tab = 'plan'; A.nurseryEditPlan('c1');
+  Object.assign(A.s.planForm, { sowFrom: '01-1', sowTo: '01-1' });
+  A.render();
+  assert.ok(app.innerHTML.includes('種袋のまき時') && app.innerHTML.includes('種袋の植え時'), '種袋の時期の欄');
+  A.savePlan();
+  const c1 = A.s.plans.find(p => p.id === 'c1');
+  assert.strictEqual(c1.sowFrom, '01-1');
+  A.s.tab = 'nursery'; A.render();
+  const c1sow = N2.planTasks(c1).tasks.find(x => x.kind === 'sow').date;
+  if (c1sow.substring(5, 7) !== '01' || parseInt(c1sow.substring(8), 10) > 10) assert.ok(app.innerHTML.includes('種袋のまき時（1月上旬〜1月上旬）から外れています'), '外れた注意が育苗タブに出る');
 });
 
 if (fail) { console.log(fail + ' 件の誤り'); process.exit(1); }

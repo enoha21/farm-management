@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
-  <script src="nursery.js?v=20261209f"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
+  <script src="nursery.js?v=20261209g"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
@@ -808,6 +808,7 @@
           '<div style="font-weight:bold;color:' + kindCol + '">' + (t.icon ? t.icon + ' ' : '') + escHtml(t.title) + '</div>' +
           '<div style="color:#1f2937">' + escHtml(t.cropName) + '（' + escHtml(FarmCommon.bedName(t.ridgeId)) + '）</div>' +
           (t.detail ? '<div style="font-size:12px;color:#555;margin-top:2px">' + escHtml(t.detail) + '</div>' : '') +
+          (!t.done && t.warns && t.warns.length ? t.warns.map(w => '<div style="font-size:12px;color:#b45309;font-weight:bold;margin-top:2px">⚠️ ' + escHtml(w) + '</div>').join('') : '') +
         '</div>' +
         '<div class="no-print" style="display:flex;flex-direction:column;gap:4px;align-items:stretch">' + nurseryDoneButtons(t) +
         '<button onclick="nurseryEditPlan(' + nurseryJsArg(t.planId) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button></div>' +
@@ -861,6 +862,18 @@
       window.scrollTo({top: 0, behavior: 'smooth'});
     }
 
+    // 種袋のまき時・植え時（旬で選ぶ。2つそろうと、外れたときに注意を出す）
+    function nurseryWinField(kind, label, f) {
+      const keys = kind === 'sow' ? ['sowFrom', 'sowTo'] : ['plantFrom', 'plantTo'];
+      const opts = cur => '<option value="">—</option>' + Array.from({length: 36}, (_, i) => {
+        const v = String(Math.floor(i / 3) + 1).padStart(2, '0') + '-' + (i % 3 + 1);
+        return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + Nursery.junLabel(v) + '</option>';
+      }).join('');
+      const sel = k => '<select class="input" style="flex:1;min-width:0" onchange="appState.planForm.' + k + '=this.value;render()">' + opts(f[k] || '') + '</select>';
+      return '<div class="sm:col-span-3"><label class="label">' + label + '（任意：種袋の地図で自分の地域の時期を選ぶ）</label>' +
+        '<div style="display:flex;gap:6px;align-items:center">' + sel(keys[0]) + '<span>〜</span>' + sel(keys[1]) + '</div></div>';
+    }
+
     // 計画フォームの「育苗の段取り」欄（任意）
     function renderNurseryFormFields() {
       if (typeof Nursery === 'undefined') return '';
@@ -877,7 +890,9 @@
             opt('', crop && crop.tuber ? '（自動：種いも）' : '選んでください', f.method || '') +
             opt('seedling', '苗を作って植える', f.method) + opt('direct', '畑に直まき', f.method) + opt('tuber', '種いもを植える', f.method) +
           '</select></div>' +
-          '<div><label class="label">株数</label><input class="input" type="number" min="1" value="' + val(f.count) + '" onchange="appState.planForm.count=this.value;render()" placeholder="20"/></div>';
+          '<div><label class="label">株数</label><input class="input" type="number" min="1" value="' + val(f.count) + '" onchange="appState.planForm.count=this.value;render()" placeholder="20"/></div>' +
+          (method === 'tuber' ? '' : nurseryWinField('sow', method === 'direct' ? '種袋のまき時（直まき）' : '種袋のまき時', f)) +
+          (method === 'seedling' || method === 'tuber' ? nurseryWinField('plant', '種袋の植え時', f) : '');
       if (method === 'seedling') {
         const hasTable = !!(crop && crop.days);
         const need = !hasTable && !Nursery.posInt(f.nurseryDays);
@@ -906,7 +921,8 @@
           out += '<div style="margin-top:8px;font-size:12px;color:#b45309">段取りを出すには：' + escHtml(r.missing.join('・')) + 'を入れてください' +
             (r.missing.indexOf('育苗日数') >= 0 ? '（この作物は育苗日数を公式情報で確かめられていないため、表に値がありません）' : '') + '</div>';
         } else {
-          out += '<div style="margin-top:8px;font-size:12px;color:#374151">' + r.tasks.map(t => '<div>・' + nurseryDayLabel(t.date) + ' ' + (t.icon ? t.icon + ' ' : '') + escHtml(t.title) + '</div>').join('') + '</div>';
+          out += '<div style="margin-top:8px;font-size:12px;color:#374151">' + r.tasks.map(t => '<div>・' + nurseryDayLabel(t.date) + ' ' + (t.icon ? t.icon + ' ' : '') + escHtml(t.title) + '</div>' +
+            (t.warns || []).map(w => '<div style="color:#b45309;font-weight:bold;margin-left:12px">⚠️ ' + escHtml(w) + '</div>').join('')).join('') + '</div>';
         }
         if (crop && crop.src) out += '<div style="margin-top:4px;font-size:11px;color:#9ca3af">作物表の出典：' + escHtml(crop.src) + '</div>';
       }
@@ -944,7 +960,7 @@
         '</div>';
       }
 
-      // 予定日を過ぎて済の印がない作業（30日まで。済ませたら「済」、植えたら「植えた」を押す）
+      // 予定日を過ぎて済の印がない作業（60日まで。済ませたら「済」、植えたら「植えた」を押す）
       if (late.length) {
         out += '<div class="rounded-xl shadow p-4" style="background:#fff;border:2px solid #f87171">' +
           '<div class="font-bold mb-1" style="color:#b91c1c">⏰ 予定日を過ぎた作業（' + late.length + '件）</div>' +
@@ -994,7 +1010,7 @@
       });
       const res = Nursery.build(yearPlans);
       res.issues = nurseryIssuesFor(Nursery.build(appState.plans), yearPlans);
-      const rows = res.tasks.map(t => '<tr><td>' + nurseryDayLabel(t.date) + '</td><td>' + escHtml(t.title) + '</td><td>' + escHtml(t.cropName) + '<br><small>' + escHtml(FarmCommon.bedName(t.ridgeId)) + '</small></td><td><small>' + escHtml(t.detail || '') + '</small></td><td style="width:28px;text-align:center">' + (t.done ? '✓' : '') + '</td></tr>').join('');
+      const rows = res.tasks.map(t => '<tr><td>' + nurseryDayLabel(t.date) + '</td><td>' + escHtml(t.title) + '</td><td>' + escHtml(t.cropName) + '<br><small>' + escHtml(FarmCommon.bedName(t.ridgeId)) + '</small></td><td><small>' + escHtml(t.detail || '') + (!t.done && t.warns && t.warns.length ? '<br><b>⚠ ' + t.warns.map(escHtml).join('<br>⚠ ') + '</b>' : '') + '</small></td><td style="width:28px;text-align:center">' + (t.done ? '✓' : '') + '</td></tr>').join('');
       const issues = res.issues.map(i => '<p>⚠ ' + escHtml(Nursery.PLACES[i.place].name) + '：' + nurseryDayLabel(i.from) + '〜' + nurseryDayLabel(i.to) + ' に ' + i.need + '枚必要（' + i.cap + '枚まで）</p>').join('');
       const w = window.open('', '_blank');
       if (!w) { alert('印刷用の窓を開けませんでした（ポップアップを許可してください）'); return; }
@@ -2157,6 +2173,7 @@
             '<button onclick="appState.tab=\'plan\';appState.planReturn={id:null,tab:\'nursery\'};appState.showPlanForm=true;appState.planEditId=null;appState.planForm={ridgeId:\'F1R1\',cropName:\'\',cropFamily:\'その他\',from:0,to:100,startMonth:\'' + ny + '-04\',endMonth:\'' + ny + '-10\',notes:\'\'};render()" class="btn btn-green">＋ 計画を追加</button>' +
           '</div>' +
           '<div style="font-size:12px;color:#555;padding:0 4px">作付け計画に植付日と植え方を入れると、まく日・植える日がここに出ます。済ませたら「済」、植えたら「植えた」を押すと作付け実績へ移ります。</div>' +
+          (typeof Nursery !== 'undefined' ? '<div style="font-size:12px;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 10px">❄️ 霜の平年日（大分市）：終わり 3月20日ごろ・始まり 12月8日ごろ。農園は大分市と標高や地形がちがうので、日がずれることがあります。霜に弱い作物をこの時期に畑へ出す計画には注意を出します。<div style="font-size:11px;color:#6b7280">出典：' + escHtml(Nursery.FROST.src) + '</div></div>' : '') +
           renderNurseryPlan(ny) +
         '</div>';
       }
