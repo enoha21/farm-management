@@ -9,7 +9,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
-  <script src="nursery.js?v=20261209e"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
+  <script src="nursery.js?v=20261209f"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .label { display:block; font-size:0.8rem; font-weight:700; margin-bottom:4px; color:#374151; }
@@ -148,7 +148,7 @@
     // 住所の後ろの #input などで開くタブを選べる（入口ページ index.html から直接開くため）
     const _hashTab = (location.hash || '').slice(1);
     let appState = {
-      tab: ['map', 'input', 'history', 'warnings', 'plan', 'guide', 'data'].includes(_hashTab) ? _hashTab : 'map',
+      tab: ['map', 'input', 'history', 'warnings', 'plan', 'nursery', 'guide', 'data'].includes(_hashTab) ? _hashTab : 'map',
       plantings: [],
       showForm: false,
       editId: null,
@@ -674,10 +674,25 @@
       } else {
         appState.plans.push({...clean, id:'pl'+Date.now()});
       }
+      const back = planReturnTab();
       appState.showPlanForm = false;
       appState.planEditId = null;
       appState.planForm = {ridgeId:'F1R1',cropName:'',cropFamily:'その他',from:0,to:100,startMonth:'',endMonth:'',notes:''};
+      if (back) appState.tab = back;
       autoSave();
+      render();
+    }
+
+    // 育苗タブの「編集」から開いた計画なら、閉じたあと育苗タブへ戻す（同じ計画を開いたままのときだけ）
+    function planReturnTab() {
+      const r = appState.planReturn;
+      appState.planReturn = null;
+      return (r && r.id === appState.planEditId) ? r.tab : '';
+    }
+    function cancelPlanForm() {
+      const back = planReturnTab();
+      appState.showPlanForm = false;
+      if (back) appState.tab = back;
       render();
     }
 
@@ -779,18 +794,50 @@
     }
     function nurseryTaskCard(t, today) {
       const kindCol = {sow:'#16a34a', plant:'#2563eb', warm:'#ea580c', light:'#ca8a04', cut:'#7c3aed'}[t.kind] || '#6b7280';
-      const past = t.date < today;
+      const past = !!t.done || t.date < today;
+      const late = !t.done && t.date < today;
       const d = Nursery.diffDays(today, t.date);
-      const rel = d === 0 ? '今日' : d > 0 ? d + '日後' : (-d) + '日前';
-      return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-left:4px solid ' + kindCol + ';background:' + (past ? '#f9fafb' : 'white') + ';border-radius:6px;margin-bottom:6px;' + (past ? 'opacity:.6;' : '') + '">' +
-        '<div style="min-width:86px;font-weight:bold;font-size:13px;color:#1f2937">' + nurseryDayLabel(t.date) + '<div style="font-size:11px;font-weight:normal;color:#6b7280">' + rel + '</div></div>' +
+      let rel = d === 0 ? '今日' : d > 0 ? d + '日後' : (-d) + '日前';
+      if (t.done) {
+        const gap = Nursery.diffDays(t.date, t.done);
+        rel = '✓ 済 ' + nurseryDayLabel(t.done) + (gap > 0 ? '・' + gap + '日遅れ' : gap < 0 ? '・' + (-gap) + '日早め' : '');
+      } else if (late) rel = (-d) + '日過ぎ・済の印なし';
+      return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-left:4px solid ' + kindCol + ';background:' + (late ? '#fef2f2' : past ? '#f9fafb' : 'white') + ';border-radius:6px;margin-bottom:6px;' + (t.done ? 'opacity:.6;' : '') + '">' +
+        '<div style="min-width:86px;font-weight:bold;font-size:13px;color:#1f2937">' + nurseryDayLabel(t.date) + '<div style="font-size:11px;font-weight:' + (late ? 'bold' : 'normal') + ';color:' + (late ? '#b91c1c' : t.done ? '#166534' : '#6b7280') + '">' + rel + '</div></div>' +
         '<div style="flex:1;font-size:13px">' +
           '<div style="font-weight:bold;color:' + kindCol + '">' + (t.icon ? t.icon + ' ' : '') + escHtml(t.title) + '</div>' +
           '<div style="color:#1f2937">' + escHtml(t.cropName) + '（' + escHtml(FarmCommon.bedName(t.ridgeId)) + '）</div>' +
           (t.detail ? '<div style="font-size:12px;color:#555;margin-top:2px">' + escHtml(t.detail) + '</div>' : '') +
         '</div>' +
-        '<button class="no-print" onclick="nurseryEditPlan(' + nurseryJsArg(t.planId) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button>' +
+        '<div class="no-print" style="display:flex;flex-direction:column;gap:4px;align-items:stretch">' + nurseryDoneButtons(t) +
+        '<button onclick="nurseryEditPlan(' + nurseryJsArg(t.planId) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">編集</button></div>' +
       '</div>';
+    }
+    // 済の印のボタン。定植・植え付けは「植えた」で計画を作付け実績へ移す（今までの「実績へ」と同じ）
+    function nurseryDoneButtons(t) {
+      const b = (on, label, bg) => '<button onclick="' + on + '" style="background:' + bg + ';color:white;border:none;padding:4px 10px;border-radius:4px;font-size:12px;font-weight:bold;cursor:pointer;white-space:nowrap">' + label + '</button>';
+      const id = nurseryJsArg(t.planId), k = nurseryJsArg(t.kind);
+      if (t.done) return '<button onclick="nurseryUnmark(' + id + ',' + k + ')" style="background:white;color:#6b7280;border:1px solid #d1d5db;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">済を取消</button>';
+      if (t.kind === 'plant') return b('convertPlanToPlanting(' + id + ')', '✓ 植えた', '#2563eb');
+      if (t.kind === 'sow' && t.method === 'direct') return b('convertPlanToPlanting(' + id + ')', '✓ まいた', '#16a34a');
+      return b('nurseryMark(' + id + ',' + k + ')', '✓ 済', '#16a34a');
+    }
+    // 済の印を付ける・外す（計画の nurseryDone に済ませた日を残す。保存は autoSave）
+    function nurseryMark(planId, kind) {
+      const p = appState.plans.find(x => x.id === planId);
+      if (!p || !Nursery.TASK_KINDS.includes(kind)) return;
+      p.nurseryDone = Object.assign({}, p.nurseryDone || {}, {[kind]: todayStr()});
+      autoSave();
+      render();
+    }
+    function nurseryUnmark(planId, kind) {
+      const p = appState.plans.find(x => x.id === planId);
+      if (!p || !p.nurseryDone) return;
+      const d = Object.assign({}, p.nurseryDone);
+      delete d[kind];
+      if (Object.keys(d).length) p.nurseryDone = d; else delete p.nurseryDone;
+      autoSave();
+      render();
     }
     // 植付日を入れたら、作付け期間が植付の月を含むように広げる（開始月が空か後なら植付の月に、終了月が空か前なら植付の月に）。
     // 畝の準備などで開始月を早めにしてあるときは、そのまま残す
@@ -807,6 +854,8 @@
     function nurseryEditPlan(id) {
       const p = appState.plans.find(x => x.id === id);
       if (!p) return;
+      if (appState.tab === 'nursery') appState.planReturn = { id: id, tab: 'nursery' };
+      appState.tab = 'plan';
       appState.showPlanForm = true; appState.planEditId = id; appState.planForm = Object.assign({}, p);
       render();
       window.scrollTo({top: 0, behavior: 'smooth'});
@@ -821,7 +870,7 @@
       const opt = (v, label, cur) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + label + '</option>';
       const val = v => (v == null ? '' : escHtml(String(v)));
       let out = '<div style="margin-top:14px;padding:12px;background:white;border:1px solid #c7d2fe;border-radius:10px">' +
-        '<div style="font-weight:bold;color:#3730a3;margin-bottom:8px">🌱 育苗の段取り（任意：入れると「育苗段取り」に出ます）</div>' +
+        '<div style="font-weight:bold;color:#3730a3;margin-bottom:8px">🌱 育苗の段取り（任意：入れると「🌱 育苗」タブに出ます）</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
           '<div><label class="label">植付日</label><input class="input" type="date" value="' + val(f.plantDate) + '" onchange="nurserySetPlantDate(this.value)"/></div>' +
           '<div><label class="label">植え方</label><select class="input" onchange="appState.planForm.method=this.value;render()">' +
@@ -882,6 +931,7 @@
       // 場所の取り合いは全部の計画で数え（年をまたぐ育苗どうしも比べる）、この年の計画が関わるものを出す
       res.issues = nurseryIssuesFor(all, yearPlans);
       const soon = all.tasks.filter(t => { const d = Nursery.diffDays(today, t.date); return d >= 0 && d <= 13; });
+      const late = all.tasks.filter(t => { const d = Nursery.diffDays(today, t.date); return !t.done && d < 0 && d >= -60; });
       let out = '<div class="space-y-4" id="nurseryView">';
 
       // 情報が足りない計画（いちばん上に出す。下にあると気づかれにくいため）
@@ -891,6 +941,15 @@
           '<div style="font-size:12px;color:#7c2d12;margin-bottom:6px">足りない項目を入れると下の段取りに出ます。「入れる」で計画の編集を開きます。</div>' +
           res.skipped.map(s => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f3f4f6;font-size:13px"><span>' + nurseryPlanLine(s.plan) + '　<span style="color:#b45309">' + escHtml(s.missing.join('・')) + 'が未入力</span></span>' +
             '<button class="no-print" onclick="nurseryEditPlan(' + nurseryJsArg(s.plan.id) + ')" style="background:#6366f1;color:white;border:none;padding:2px 8px;border-radius:4px;font-size:11px;cursor:pointer">入れる</button></div>').join('') +
+        '</div>';
+      }
+
+      // 予定日を過ぎて済の印がない作業（30日まで。済ませたら「済」、植えたら「植えた」を押す）
+      if (late.length) {
+        out += '<div class="rounded-xl shadow p-4" style="background:#fff;border:2px solid #f87171">' +
+          '<div class="font-bold mb-1" style="color:#b91c1c">⏰ 予定日を過ぎた作業（' + late.length + '件）</div>' +
+          '<div style="font-size:12px;color:#7f1d1d;margin-bottom:6px">済ませていたら「済」、植えていたら「植えた」を押してください。日にちを変えるときは「編集」で植付日を直します。</div>' +
+          late.map(t => nurseryTaskCard(t, today)).join('') +
         '</div>';
       }
 
@@ -935,7 +994,7 @@
       });
       const res = Nursery.build(yearPlans);
       res.issues = nurseryIssuesFor(Nursery.build(appState.plans), yearPlans);
-      const rows = res.tasks.map(t => '<tr><td>' + nurseryDayLabel(t.date) + '</td><td>' + escHtml(t.title) + '</td><td>' + escHtml(t.cropName) + '<br><small>' + escHtml(FarmCommon.bedName(t.ridgeId)) + '</small></td><td><small>' + escHtml(t.detail || '') + '</small></td><td style="width:28px"></td></tr>').join('');
+      const rows = res.tasks.map(t => '<tr><td>' + nurseryDayLabel(t.date) + '</td><td>' + escHtml(t.title) + '</td><td>' + escHtml(t.cropName) + '<br><small>' + escHtml(FarmCommon.bedName(t.ridgeId)) + '</small></td><td><small>' + escHtml(t.detail || '') + '</small></td><td style="width:28px;text-align:center">' + (t.done ? '✓' : '') + '</td></tr>').join('');
       const issues = res.issues.map(i => '<p>⚠ ' + escHtml(Nursery.PLACES[i.place].name) + '：' + nurseryDayLabel(i.from) + '〜' + nurseryDayLabel(i.to) + ' に ' + i.need + '枚必要（' + i.cap + '枚まで）</p>').join('');
       const w = window.open('', '_blank');
       if (!w) { alert('印刷用の窓を開けませんでした（ポップアップを許可してください）'); return; }
@@ -1557,6 +1616,8 @@
     }
 
     function render() {
+      // 育苗タブから開いた計画フォームの「戻り先」は、作付け計画タブを離れたら忘れる
+      if (appState.planReturn && appState.tab !== 'plan') appState.planReturn = null;
       const app = document.getElementById('app');
 
       // 認証ローディング中
@@ -1620,6 +1681,7 @@
               <button onclick="appState.tab='history';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='history'?'bg-green-600 text-white':'bg-white text-gray-700'}">📋 作付け履歴</button>
               <button onclick="appState.tab='warnings';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='warnings'?'bg-green-600 text-white':'bg-white text-gray-700'}">⚠️ 連作警告${warnCount>0?` (${warnCount})`:''}</button>
               <button onclick="appState.tab='plan';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='plan'?'bg-indigo-600 text-white':'bg-white text-indigo-700 border border-indigo-300'}">📅 作付け計画</button>
+              <button onclick="appState.tab='nursery';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='nursery'?'bg-green-600 text-white':'bg-white text-gray-700'}">🌱 育苗</button>
               <button onclick="appState.tab='guide';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='guide'?'bg-green-600 text-white':'bg-white text-gray-700'}">📚 輪作ガイド</button>
               <button onclick="appState.tab='data';render()" class="px-4 py-2 rounded-lg font-semibold text-sm ${appState.tab==='data'?'bg-green-600 text-white':'bg-white text-gray-700'}">💾 データ管理</button>
               <a href="index.html" class="px-4 py-2 rounded-lg font-semibold text-sm bg-white text-gray-700">🏠 入口</a>
@@ -2079,6 +2141,26 @@
       }
 
       // 輪作ガイドタブ
+      // 育苗タブ（作付け計画の植付日から、播種・種いも準備・定植の段取りを出す。処理は nursery.js）
+      if (appState.tab === 'nursery') {
+        const ny = appState.planYear;
+        const _ty = new Date().getFullYear();
+        html += '<div class="space-y-4">' +
+          '<div class="bg-white rounded-xl shadow p-4 flex flex-wrap gap-3 items-center justify-between no-print">' +
+            '<div class="flex items-center gap-3 flex-wrap">' +
+              '<span class="font-bold text-lg">🌱 育苗</span>' +
+              '<label class="label" style="margin:0">植え付けの年：</label>' +
+              '<select class="input" style="width:120px" onchange="appState.planYear=parseInt(this.value);render()">' +
+                Array.from({length: 6}, (_, i) => _ty - 1 + i).map(y => '<option value="' + y + '"' + (ny === y ? ' selected' : '') + '>' + y + '年</option>').join('') +
+              '</select>' +
+            '</div>' +
+            '<button onclick="appState.tab=\'plan\';appState.planReturn={id:null,tab:\'nursery\'};appState.showPlanForm=true;appState.planEditId=null;appState.planForm={ridgeId:\'F1R1\',cropName:\'\',cropFamily:\'その他\',from:0,to:100,startMonth:\'' + ny + '-04\',endMonth:\'' + ny + '-10\',notes:\'\'};render()" class="btn btn-green">＋ 計画を追加</button>' +
+          '</div>' +
+          '<div style="font-size:12px;color:#555;padding:0 4px">作付け計画に植付日と植え方を入れると、まく日・植える日がここに出ます。済ませたら「済」、植えたら「植えた」を押すと作付け実績へ移ります。</div>' +
+          renderNurseryPlan(ny) +
+        '</div>';
+      }
+
       // 作付け計画タブ
       if (appState.tab === 'plan') {
         const year = appState.planYear;
@@ -2106,7 +2188,7 @@
               <button onclick="appState.planView='gantt';render()" class="btn ${appState.planView==='gantt'?'btn-blue':'btn-gray'}">📅 カレンダー</button>
               <button onclick="appState.planView='map';render()" class="btn ${appState.planView==='map'?'btn-blue':'btn-gray'}">🗺️ 月別マップ</button>
               <button onclick="appState.planView='list';render()" class="btn ${appState.planView==='list'?'btn-blue':'btn-gray'}">📋 一覧</button>
-              <button onclick="appState.planView='nursery';render()" class="btn ${appState.planView==='nursery'?'btn-blue':'btn-gray'}">🌱 育苗段取り</button>
+              <button onclick="appState.tab='nursery';render()" class="btn btn-gray">🌱 育苗タブへ</button>
               <button onclick="appState.showPlanForm=true;appState.planEditId=null;appState.planForm={ridgeId:'F1R1',cropName:'',cropFamily:'その他',from:0,to:100,startMonth:'${year}-04',endMonth:'${year}-10',notes:''};render()" class="btn btn-green">＋ 計画を追加</button>
               <button onclick="printPlan()" class="btn btn-blue no-print">🖨️ 印刷</button>
             </div>
@@ -2169,7 +2251,7 @@
             ${renderNurseryFormFields()}
             <div class="flex gap-3 mt-4">
               <button onclick="savePlan()" class="flex-1 btn btn-green">💾 保存</button>
-              <button onclick="appState.showPlanForm=false;render()" class="flex-1 btn btn-gray">キャンセル</button>
+              <button onclick="cancelPlanForm()" class="flex-1 btn btn-gray">キャンセル</button>
             </div>
           </div>` : ''}
         </div>

@@ -166,8 +166,10 @@
     if (res.missing.length) return res;
     var pd = plan.plantDate, name = plan.cropName;
     var count = posInt(plan.count);
-    var base = { planId: plan.id, cropName: name, ridgeId: plan.ridgeId };
-    function push(t) { res.tasks.push(Object.assign({}, base, t)); }
+    var base = { planId: plan.id, cropName: name, ridgeId: plan.ridgeId, method: res.method };
+    // 済の印（育苗タブの「済」で付ける。値は済ませた日）
+    var doneMap = (plan.nurseryDone && typeof plan.nurseryDone === 'object') ? plan.nurseryDone : {};
+    function push(t) { res.tasks.push(Object.assign({}, base, t, { done: isDate(doneMap[t.kind]) ? doneMap[t.kind] : '' })); }
 
     if (res.method === 'direct') {
       push({ date: pd, kind: 'sow', title: '播種（直まき）', detail: count ? count + '株分' : '' });
@@ -259,6 +261,8 @@
 
   // 保存前の掃除：数でない値・空の値は項目ごと消す（クラウドは NaN や undefined を受け付けない）
   var NUM_FIELDS = ['count', 'nurseryDays', 'trays', 'warmDays', 'pots'];
+  // 段取りの作業の種類（nurseryDone の鍵）：温蔵・浴光催芽・種いも切り・播種・定植
+  var TASK_KINDS = ['warm', 'light', 'cut', 'sow', 'plant'];
   function cleanPlanFields(p) {
     var q = Object.assign({}, p);
     NUM_FIELDS.forEach(function (k) {
@@ -270,6 +274,11 @@
     if ('method' in q && !METHODS[q.method]) delete q.method;
     if ('nurseryPlace' in q && !PLACES[q.nurseryPlace]) delete q.nurseryPlace;
     if ('container' in q && !CONTAINERS[q.container]) delete q.container;
+    if ('nurseryDone' in q) {
+      var dn = {}, src = q.nurseryDone;
+      if (src && typeof src === 'object') TASK_KINDS.forEach(function (k) { if (isDate(src[k])) dn[k] = src[k]; });
+      if (Object.keys(dn).length) q.nurseryDone = dn; else delete q.nurseryDone;
+    }
     Object.keys(q).forEach(function (k) { if (q[k] === undefined) delete q[k]; });
     return q;
   }
@@ -277,7 +286,8 @@
   var api = {
     CROPS: CROPS, TUBER: TUBER, PLACES: PLACES, METHODS: METHODS, CONTAINERS: CONTAINERS,
     findCrop: findCrop, methodOf: methodOf, posInt: posInt, planTasks: planTasks, build: build,
-    capacityIssues: capacityIssues, cleanPlanFields: cleanPlanFields, addDays: addDays, diffDays: diffDays
+    capacityIssues: capacityIssues, cleanPlanFields: cleanPlanFields, addDays: addDays, diffDays: diffDays,
+    TASK_KINDS: TASK_KINDS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Nursery = api;

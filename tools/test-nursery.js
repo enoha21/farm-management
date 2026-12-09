@@ -120,6 +120,16 @@ t('保存前の掃除：空・数でない値は項目ごと外す', () => {
   assert.deepStrictEqual(q, { id: 'k', trays: 2, nurseryPlace: 'house' });
 });
 
+t('済の印：作業に済ませた日が付き、掃除で日付でない値と知らない作業を外す', () => {
+  const r = N.planTasks({ id: 'm', cropName: 'トマト', ridgeId: 'F1R6', plantDate: '2027-04-25', method: 'seedling', nurseryDone: { sow: '2027-02-26', plant: 'x' } });
+  assert.strictEqual(r.tasks.find(x => x.kind === 'sow').done, '2027-02-26');
+  assert.strictEqual(r.tasks.find(x => x.kind === 'plant').done, '');
+  assert.strictEqual(r.tasks[0].method, 'seedling');
+  assert.deepStrictEqual(N.cleanPlanFields({ id: 'm', nurseryDone: { sow: '2027-02-26', plant: 'x', zz: '2027-01-01' } }), { id: 'm', nurseryDone: { sow: '2027-02-26' } });
+  assert.deepStrictEqual(N.cleanPlanFields({ id: 'm', nurseryDone: { plant: '' } }), { id: 'm' });
+  assert.deepStrictEqual(N.cleanPlanFields({ id: 'm', nurseryDone: 'abc' }), { id: 'm' });
+});
+
 // ---- 本体の読み込み（DOM・Firebase をまねる）----
 t('本体：計画フォームの育苗欄・育苗段取りの表示・保存', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'farm-management-complete.html'), 'utf8');
@@ -139,7 +149,7 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'farm-common.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'nursery.js'), 'utf8'), ctx);
-  scripts.forEach(s => vm.runInContext(s + '\n;this.__app = { get s() { return appState; }, savePlan, renderNurseryPlan, renderNurseryFormFields, sanitizeRecords, render, nurserySetPlantDate };', ctx));
+  scripts.forEach(s => vm.runInContext(s + '\n;this.__app = { get s() { return appState; }, savePlan, renderNurseryPlan, renderNurseryFormFields, sanitizeRecords, render, nurserySetPlantDate, nurseryMark, nurseryUnmark, nurseryEditPlan, cancelPlanForm, todayStr };', ctx));
   const A = ctx.__app;
   // フォームに入れて保存
   A.s.showPlanForm = true; A.s.planEditId = null;
@@ -180,6 +190,72 @@ t('本体：計画フォームの育苗欄・育苗段取りの表示・保存',
   assert.ok(view.includes('キャベツ&lt;b&gt;') && !view.includes('キャベツ<b>'), '作物名をエスケープする');
   A.s.planView = 'nursery'; A.s.tab = 'plan'; A.s.showPlanForm = true; A.s.planForm = Object.assign({}, A.s.plans[0]);
   A.render();   // 画面全体を組み立てても止まらない
+});
+
+t('本体：育苗タブ・済の印・予定日を過ぎた作業・編集から戻る', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'farm-management-complete.html'), 'utf8');
+  assert.ok(html.includes("appState.tab='nursery'") && html.includes('🌱 育苗</button>'), 'タブのボタンがある');
+  assert.ok(html.includes("'plan', 'nursery', 'guide'"), '#nursery で開ける');
+  assert.ok(!html.includes("appState.planView='nursery'"), '作付け計画の中の育苗段取りの切り替えは無くした');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  const el = () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, innerHTML: '', value: '' });
+  const store = {}; const app = el();
+  const ctx = {
+    console, setTimeout, clearTimeout, Date, JSON, Math, Object, Array, String, Number, Promise, Intl,
+    localStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
+    location: { hash: '#nursery', href: '' }, navigator: { userAgent: 'node' },
+    alert: m => { throw new Error('alert: ' + m); }, confirm: () => true,
+    document: { getElementById: id => id === 'app' ? app : el(), addEventListener() {}, createElement: el, querySelector: () => null, querySelectorAll: () => [], body: el(), documentElement: el(), visibilityState: 'visible' },
+    innerWidth: 1200, addEventListener() {}, scrollTo() {},
+    firebase: { initializeApp() {}, auth: Object.assign(() => ({ onAuthStateChanged() {}, signInWithPopup: () => Promise.resolve() }), { GoogleAuthProvider: function () {} }), database: () => ({ ref: () => ({ once: () => Promise.resolve({ val: () => null }), set: () => Promise.resolve() }) }) }
+  };
+  ctx.window = ctx; ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'farm-common.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'nursery.js'), 'utf8'), ctx);
+  scripts.forEach(s => vm.runInContext(s + '\n;this.__app = { get s() { return appState; }, savePlan, renderNurseryPlan, render, nurseryMark, nurseryUnmark, nurseryEditPlan, cancelPlanForm, todayStr };', ctx));
+  const A = ctx.__app;
+  assert.strictEqual(A.s.tab, 'nursery', '#nursery で育苗タブが開く');
+  const today = A.todayStr(), yr = parseInt(today.substring(0, 4), 10);
+  const N2 = ctx.Nursery;
+  // 10日前が植付日のキャベツ（定植が遅れている）、20日後に植えるトマト（播種は40日前＝遅れ）
+  A.s.planYear = yr;
+  A.s.plans = [
+    { id: 'c1', ridgeId: 'F1R1', cropName: 'キャベツ', cropFamily: 'アブラナ科', from: 0, to: 100, startMonth: today.substring(0, 7), endMonth: today.substring(0, 7), notes: '', plantDate: N2.addDays(today, -10), method: 'seedling', nurseryPlace: 'carport' },
+    { id: 't1', ridgeId: 'F1R2', cropName: 'トマト', cropFamily: 'ナス科', from: 0, to: 100, startMonth: today.substring(0, 7), endMonth: today.substring(0, 7), notes: '', plantDate: N2.addDays(today, 5), method: 'direct' }
+  ];
+  let view = A.renderNurseryPlan(yr);
+  assert.ok(view.includes('予定日を過ぎた作業（2件）'), '遅れている作業を上に出す（キャベツの播種と定植）');
+  assert.ok(view.includes('✓ 植えた') && view.includes('✓ 済') && view.includes('✓ まいた'), '済・植えた・まいたのボタン');
+  A.nurseryMark('c1', 'sow');
+  assert.strictEqual(A.s.plans[0].nurseryDone.sow, today);
+  view = A.renderNurseryPlan(yr);
+  assert.ok(view.includes('予定日を過ぎた作業（1件）') && view.includes('済を取消'), '済にした作業は遅れから外れる');
+  assert.ok(/日遅れ/.test(view), '予定とのずれを出す');
+  A.nurseryMark('c1', 'bogus');
+  assert.ok(!('bogus' in A.s.plans[0].nurseryDone), '知らない作業は印を付けない');
+  A.nurseryUnmark('c1', 'sow');
+  assert.ok(!('nurseryDone' in A.s.plans[0]), '印を全部外すと項目ごと消す');
+  // 育苗タブの「編集」→ 作付け計画で保存 → 育苗タブへ戻る
+  A.s.tab = 'nursery';
+  A.nurseryEditPlan('c1');
+  assert.strictEqual(A.s.tab, 'plan'); assert.ok(A.s.showPlanForm);
+  A.s.planForm.count = 12;
+  A.savePlan();
+  assert.strictEqual(A.s.tab, 'nursery', '保存したら育苗タブへ戻る');
+  assert.strictEqual(A.s.plans.find(p => p.id === 'c1').count, 12);
+  A.s.tab = 'nursery'; A.nurseryEditPlan('c1'); A.cancelPlanForm();
+  assert.strictEqual(A.s.tab, 'nursery', 'キャンセルでも戻る');
+  // 作付け計画から開いた編集は戻らない
+  A.s.tab = 'plan'; A.nurseryEditPlan('c1'); A.savePlan();
+  assert.strictEqual(A.s.tab, 'plan');
+  // 済の印は保存前の掃除を通っても残る
+  A.nurseryMark('t1', 'sow');
+  A.s.tab = 'nursery'; A.nurseryEditPlan('t1'); A.savePlan();
+  assert.strictEqual(A.s.plans.find(p => p.id === 't1').nurseryDone.sow, today);
+  vm.runInContext("authLoading = false; currentUser = { uid: 'test', displayName: 'テスト' };", ctx);
+  A.s.tab = 'nursery'; A.render();
+  assert.ok(app.innerHTML.includes('🌱 育苗') && app.innerHTML.includes('植え付けの年'), '育苗タブを画面全体として組み立てられる');
 });
 
 if (fail) { console.log(fail + ' 件の誤り'); process.exit(1); }

@@ -131,7 +131,8 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
   trays: 1,                // 育苗場所をトレー何枚分使うか（空＝1。ポットもこれで数える）
   container: "pot",        // 'tray'（セルトレイ）|'pot'（ポリポット）|'tray-pot'（トレーにまいて鉢上げ）。空＝tray
   pots: 12,                // ポット数（ポットのとき）
-  warmDays: 28             // 種いもの温蔵日数（空＝温蔵しない）
+  warmDays: 28,            // 種いもの温蔵日数（空＝温蔵しない）
+  nurseryDone: { sow: "2026-08-12" } // 済ませた日（2026-12-09）。キーは Nursery.TASK_KINDS（warm/light/cut/sow/plant）、値は日付だけ。空なら項目ごと外す
 }
 ```
 
@@ -160,7 +161,8 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 | `input` | 作付け入力 | 登録フォーム（作物名datalist・年度自動・区間/NaN検証付き）＋圃場・畝別一覧 |
 | `history` | 作付け履歴 | 全履歴、年フィルター、畝別テーブル（作物の隣に品種の列。空は「—」、2026-12-08）、編集・削除 |
 | `warnings` | 連作警告 | 連作障害の警告一覧と推奨対策 |
-| `plan` | 作付け計画 | 年間マップ／ガント／月別マップ／一覧／育苗段取りの5ビュー。「🌱 実績へ」変換 |
+| `nursery` | 🌱 育苗 | 植付日から逆算した、まく日・植える日・種いもの段取り。済の印、予定日を過ぎた作業（60日以内）、場所の取り合い、印刷（2026-12-09） |
+| `plan` | 作付け計画 | 年間マップ／ガント／月別マップ／一覧の4ビュー（育苗は専用タブへ移した。古い planView 'nursery' の分岐は残っているが入口ボタンは無い）。「🌱 実績へ」変換 |
 | `guide` | 輪作ガイド | 科目別輪作基準・畝別作付け履歴（札に作物名と品種） |
 | `data` | データ管理 | JSONエクスポート／インポート（マージ）、最終バックアップ日表示、統計 |
 
@@ -230,7 +232,7 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 
 ## 育苗段取り（nursery.js）— 2026-12-08
 
-作付け計画の植付日から、播種日・種いも準備の日を逆算して「🌱 育苗段取り」ビューに出す。処理は `nursery.js`（`Nursery`、Node では require）に置き、
+作付け計画の植付日から、播種日・種いも準備の日を逆算して「🌱 育苗」タブ（2026-12-09 に作付け計画のビューから独立）に出す。処理は `nursery.js`（`Nursery`、Node では require）に置き、
 本体は `renderNurseryFormFields`（計画フォームの任意欄と段取りの下見）・`renderNurseryPlan`・`printNursery` で表示だけする。
 - **作物表 `CROPS` には公式情報で確かめた値だけを入れ、出典 `src` を書く**。確かめられない育苗日数は null にして、計画ごとに入れてもらう（推測で埋めない）
 - 苗：播種日＝植付日−育苗日数。低温期の値（daysCold）がある作物は、ふつうの日数でまいたときの播種日が10〜3月ならそちらを使う（播種日が9月下旬にずれることがある）
@@ -240,7 +242,9 @@ const CROP_FAMILIES = { "ナス科": {minYears:3, color:"#dc2626", crops:[...]},
 - 容器（2026-12-09）：セルトレイ／ポリポット／トレー→ポット鉢上げ。場所の取り合いは容器に関係なく「トレー何枚分」（trays）で数える
 - findCrop：完全一致→語の終わり（長崎こがねジャガイモ）→語の頭で後ろがカタカナでない（ジャガイモ男爵）。ナスタチウムはナスにしない
 - 本体は nursery.js が読めなくても止まらない（`typeof Nursery` で確かめる）。nursery.js を変えたら本体の `?v=` を変える。onclick に計画の id を入れるときは `nurseryJsArg`。植付日を入れると作付け期間が植付の月を含むように広げる（早めの開始月は残す、`nurserySetPlantDate`）。場所の取り合いは全計画で数えて年で絞る（年をまたぐ育苗も比べる）
-- 点検：`node tools/test-nursery.js`（DOM・Firebase をまねて本体の欄・表示・保存も確かめる）
+- 育苗タブ（2026-12-09）：計画の追加・編集は作付け計画タブのフォームを使い、`appState.planReturn={id,tab:'nursery'}` で保存・キャンセル後に育苗タブへ戻す（`planReturnTab`・`cancelPlanForm`。作付け計画タブを離れたら忘れる）
+- 済の印：`nurseryMark(planId, kind)` で `plan.nurseryDone[kind]=todayStr()`、`nurseryUnmark` で外す。定植（苗）・播種（直まき）は「植えた」「まいた」で既存の `convertPlanToPlanting`（確認あり・計画は実績へ移る）
+- 点検：`node tools/test-nursery.js`（DOM・Firebase をまねて本体の欄・表示・保存、育苗タブ・済の印・編集から戻るも確かめる）
 
 ## 農薬管理ページ（pesticide.html）
 
@@ -271,7 +275,7 @@ GitHub Pages のいちばん上（…/farm-management/）は入口ページ。�
   画面に戻ったら読み直す
 - 見た目（2026-11-27 作り直し）：文字を減らし絵と色で出す。空の挨拶の下にやることを名前と件数のボタンで並べる（数だけだとどれかわからないため。押すとそのタイルを開いて移動）、やることは絵のタイル（タップで中身）、
   バックアップは緑・黄のランプ、説明は「くわしい説明」の中へ。前の見た目は backup_20261127\home_v1 にある
-- クラウドには一切書き込まない。本体は `#map|#input|#history|#warnings|#plan|#guide|#data` でタブを指定して開ける
+- クラウドには一切書き込まない。本体は `#map|#input|#history|#warnings|#nursery|#plan|#guide|#data` でタブを指定して開ける
 - 本体・日誌・農薬管理の上に「🏠 入口」リンク。以前の index.html（本体へ移動するだけ）は backup_20261127 にある
 
 ## 共通の決まり（farm-common.js）— 2026-11-27
