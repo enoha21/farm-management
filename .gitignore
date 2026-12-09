@@ -34,3 +34,6 @@ farm-management-app.jsx
 # ===== ツール・環境の設定 =====
 # Claude Code のローカル設定
 .claude/
+
+# Geminiのまき時の下書き（未確認・手元だけ）
+下書き/
