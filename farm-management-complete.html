@@ -8,7 +8,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
+  <script src="farm-common.js?v=20261214"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
   <script src="nursery.js?v=20261209g"></script><!-- 育苗段取り（作付け計画から播種・種いも準備の日を逆算）。変えたら v を変える -->
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
@@ -1399,6 +1399,23 @@
       autoSave();
       render();
     }
+    // まとめて登録（確認は1回）。「登録済みかも」と、直しが要るもの（作物名なし・範囲の誤り）は残す
+    function importAll() {
+      const ok = (c) => !c.dupOf && c.cropName.trim() && Number(c.from) >= 0 && Number(c.to) <= 100 && Number(c.from) < Number(c.to);
+      const list = appState.importRows.filter(ok);
+      if (!list.length) { alert('まとめて登録できる候補がありません'); return; }
+      if (!confirm('次の ' + list.length + ' 件を作付けに登録します。\n\n' + list.map(c => '・' + c.date + ' ' + FarmCommon.bedName(c.ridgeId) + ' ' +
+          c.from + '〜' + c.to + '% ' + c.cropName + (c.variety ? '（' + c.variety + '）' : '') + (c.count ? ' ' + c.count + '株' : '')).join('\n'))) return;
+      let n = 0;
+      list.forEach(c => {
+        const before = appState.plantings.length;
+        const i = appState.importRows.indexOf(c);
+        if (i >= 0) importRow(i);
+        if (appState.plantings.length > before) n++;
+      });
+      appState.importMsg = n + ' 件を作付けに登録しました';
+      render();
+    }
     function ignoreRow(i) {
       const c = appState.importRows[i];
       if (!confirm('この候補を取り込まずに一覧から外します（この端末では次から出ません）。よろしいですか。')) return;
@@ -1887,6 +1904,7 @@
             </div>
             <p class="text-xs text-gray-500 mt-1">畑の現場入力で「定植」「播種」として記録し、日誌に読み込んだもののうち、まだ作付けに登録していないものを出します。作物名・品種・株数を確かめて「登録」を押してください。</p>
             ${appState.importMsg ? '<p class="text-sm mt-2 font-semibold text-green-700">' + escHtml(appState.importMsg) + '</p>' : ''}
+            ${(appState.importRows || []).length > 1 ? '<button class="btn btn-green mt-2" onclick="importAll()">まとめて登録（確認1回）</button>' : ''}
             ${rowsHtml}
           </div>
           <div>

@@ -430,3 +430,9 @@ pesticide.html（plantingsOn）・field/core.js（Node では require、ブラ�
 - 印刷レイアウトの改善
 - 圃場・畝の追加・削除機能（現在は固定2圃場×6畝）
 - 収量記録機能
+
+## タブレットの記録の取り込み（2026-12-14）
+- `journal-import.js`：現場入力の書き出し（source:"field"）を日誌へ入れる決まり。取り込んだ・消した番号は users/{uid}/journalSeen に残し、取り込み直しても戻さない。
+  同じ日・畝・品種の定植/播種で数が違えば聞く。同じまとまり（entry.group、無ければ日付）は日誌1件にまとめ、元の1件ずつは `parts` に残す（防除はまとめない）。
+  取り込み候補（farm-common.js）は parts を見る。**GitHub に上げるときは journal-import.js も一緒に**。点検：`node tools/test-journal-import.js`
+- 本体の取り込みは「まとめて登録（確認1回）」あり。両方に品種があって違えば「登録済みかも」にしない

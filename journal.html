@@ -10,7 +10,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="farm-common.js?v=20261129"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
+<script src="farm-common.js?v=20261214"></script><!-- 共通部品を変えたら v を変える（ブラウザの古い控えを使わせないため） -->
+<script src="journal-import.js?v=20261214"></script>
 <style>
 :root{
   /* 若葉から起こした配色 */
@@ -1227,6 +1228,7 @@ function renderEntries(items, emptyMsg, append){
     el.querySelector(".edit").addEventListener("click", ()=> startEdit(it, it.ym));
     el.querySelector(".del").addEventListener("click", async ()=>{
       if(!confirm(`${it.date}「${it.title||""}」を削除します。よろしいですか。`)) return;
+      await markSeen(JournalImport.idsOf(it.id, it));   // 消した記録はタブレットから取り込み直しても戻さない
       await db.ref(`${base()}/${CONFIG.journalNode}/${it.ym}/${it.id}`).remove();
       await db.ref(`${base()}/${CONFIG.photoNode}/${it.id}`).remove();
       renderList();
@@ -1355,6 +1357,102 @@ async function exportData(withPhotos){
   }
 }
 
+const SEEN_NODE = "journalSeen";   // 取り込んだ・消した現場の記録の番号
+async function markSeen(ids){
+  const up = {}; ids.forEach(i => up[i] = true);
+  if(ids.length) await db.ref(`${base()}/${SEEN_NODE}`).update(up);
+}
+
+// 数が違う同じ記録：どれを残すかを聞く。戻り値 { 番号: 残すid | "both" }、やめたら null
+function askConflicts(conflicts){
+  if(!conflicts.length) return Promise.resolve({});
+  return new Promise(res => {
+    const bg = document.createElement("div");
+    bg.id = "conflict-box";
+    bg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100;overflow:auto;padding:16px";
+    const pct = r => r.map(x => `${x[0]}〜${x[1]}%`).join("、");
+    bg.innerHTML = `<div style="background:#fff;color:#222;max-width:520px;margin:0 auto;border-radius:12px;padding:16px">
+      <h3 style="margin:0 0 8px">数が違う記録があります。どれを残しますか？</h3>` +
+      conflicts.map((c,i) => `<fieldset style="margin:10px 0"><legend><b>${esc(c.date)} ${esc(bedLabel(c.bed))} ${esc(c.cropName)}${c.variety ? "（"+esc(c.variety)+"）" : ""} ${esc(c.kind)}</b></legend>` +
+        c.options.map(o => `<label style="display:block;padding:8px 0"><input type="radio" name="cf${i}" value="${esc(o.id)}"> ${esc(o.qty)}${esc(o.unit)}（${pct(o.ranges)}）${o.here ? "… 今の日誌" : "… 今回のファイル"}</label>`).join("") +
+        `<label style="display:block;padding:8px 0"><input type="radio" name="cf${i}" value="both"> 両方残す（別々の作業）</label></fieldset>`).join("") +
+      `<p class="cf-msg" style="color:#b3261e"></p><button class="ghost" data-c="ok">これで取り込む</button> <button class="ghost" data-c="no">やめる</button></div>`;
+    document.body.appendChild(bg);
+    bg.querySelector('[data-c="no"]').onclick = () => { bg.remove(); res(null); };
+    bg.querySelector('[data-c="ok"]').onclick = () => {
+      const out = {};
+      for(let i=0;i<conflicts.length;i++){
+        const v = bg.querySelector(`input[name="cf${i}"]:checked`);
+        if(!v){ bg.querySelector(".cf-msg").textContent = "どれを残すか、すべて選んでください"; return; }
+        out[i] = v.value;
+      }
+      bg.remove(); res(out);
+    };
+  });
+}
+
+// タブレット（現場入力）の書き出しを取り込む。決まりは journal-import.js
+async function importField(data){
+  let cur, seen, curPhotos = {};
+  try{
+    cur  = (await db.ref(`${base()}/${CONFIG.journalNode}`).once("value")).val() || {};
+    seen = (await db.ref(`${base()}/${SEEN_NODE}`).once("value")).val() || {};
+  }catch(e){ bkMsg("今の日誌を読めませんでした：" + e.message, "err"); return; }
+  const a = JournalImport.analyze(data, cur, seen);
+  const choices = await askConflicts(a.conflicts);
+  if(!choices){ bkMsg("読み込みを取りやめました。"); return; }
+  try{
+    // まとめ先・移し先になる記録の写真を先に読む
+    const need = new Set(a.conflicts.flatMap(c => c.options.filter(o => o.here).map(o => o.id)));
+    Object.values(cur).forEach(m => Object.entries(m).forEach(([id,v]) => { if(v.mergeKey || need.has(id)) need.add(id); }));
+    for(const id of need){ const p = (await db.ref(`${base()}/${CONFIG.photoNode}/${id}`).once("value")).val(); if(p) curPhotos[id] = p; }
+    const out = JournalImport.build(data, cur, curPhotos, a, choices, { bedName: bedLabel });
+    const n = Object.keys(out.writes).length;
+    if(!n && !out.removes.length){
+      await markSeen(out.seenAdd);
+      const ni = await saveInstFromPayload(Object.assign({}, data, { instructionResults: out.instructionResults })).catch(()=>0);
+      bkMsg(`新しい記録はありません（取り込み済み・消した記録 ${a.skipped.length} 件は戻しません）` + (ni ? `・作業指示書 ${ni} 件` : ""), "ok");
+      return;
+    }
+    if(!confirm(`日誌に ${n} 件を書き込みます（現場の記録 ${a.fresh.length} 件）。\n` +
+      (a.skipped.length ? `取り込み済み・消した記録 ${a.skipped.length} 件は戻しません。\n` : "") +
+      (out.removes.length ? `今の日誌から ${out.removes.length} 件を入れ替えます。\n` : "") + "よろしいですか。")){ bkMsg("読み込みを取りやめました。"); return; }
+    for(const [id,w] of Object.entries(out.writes)) await db.ref(`${base()}/${CONFIG.journalNode}/${w.ym}/${id}`).set(w.v);
+    for(const [id,p] of Object.entries(out.photos)) await db.ref(`${base()}/${CONFIG.photoNode}/${id}`).set(p);
+    for(const r of out.removes){
+      await db.ref(`${base()}/${CONFIG.journalNode}/${r.ym}/${r.id}`).remove();
+      await db.ref(`${base()}/${CONFIG.photoNode}/${r.id}`).remove();
+    }
+    await markSeen(out.seenAdd);
+    let ni = 0;
+    try{ ni = await saveInstFromPayload(Object.assign({}, data, { instructionResults: out.instructionResults })); }
+    catch(e){ console.warn("作業指示書を保存できませんでした:", e); }
+    bkMsg(`読み込みました（日誌 ${n} 件` + (a.skipped.length ? `・戻さない記録 ${a.skipped.length} 件` : "") + (ni ? `・作業指示書 ${ni} 件` : "") + `）`, "ok");
+    renderList();
+    await showPlantingCandidates();
+  }catch(e){
+    bkMsg("途中で失敗しました：" + e.message + "（そこまでの分は書き込まれています）", "err");
+  }
+}
+
+// 取り込んだ定植・播種のうち、まだ作付けに無いものを知らせる（登録は農園管理の画面で確認1回）
+async function showPlantingCandidates(){
+  const old = document.getElementById("cand-box"); if(old) old.remove();
+  const j  = (await db.ref(`${base()}/${CONFIG.journalNode}`).once("value")).val();
+  const fd = (await db.ref(`${base()}/${CONFIG.farmDataNode}`).once("value")).val() || {};
+  const ig = (await db.ref(`${base()}/importIgnored`).once("value")).val() || {};
+  const rows = FarmCommon.importCandidates(j, Object.values(fd.plantings || {}), Object.keys(ig).map(FarmCommon.decodeIgnoreKey));
+  if(!rows.length) return;
+  const box = document.createElement("div");
+  box.id = "cand-box";
+  box.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:90;background:#fff;color:#222;border:2px solid #27744b;border-radius:12px;padding:12px;max-height:60vh;overflow:auto";
+  box.innerHTML = `<b>作付けの候補 ${rows.length} 件</b><ul style="margin:6px 0;padding-left:1.2em">` +
+    rows.map(c => `<li>${esc(c.date)} ${esc(FarmCommon.bedName(c.ridgeId))} ${c.from}〜${c.to}% ${esc(c.cropName)}${c.variety ? "（"+esc(c.variety)+"）" : ""} ${c.count ? esc(c.count)+"株" : esc(c.qtyNote)}${c.dupOf ? " ⚠登録済みかも" : ""}</li>`).join("") +
+    `</ul><a class="ghost" href="farm-management-complete.html#input">農園管理で登録する</a> <button class="ghost">閉じる</button>`;
+  box.querySelector("button").onclick = () => box.remove();
+  document.body.appendChild(box);
+}
+
 async function importData(file){
   if(!state.uid) return;
   bkMsg("ファイルを読んでいます…");
@@ -1365,6 +1463,8 @@ async function importData(file){
   if(data.app !== "farm-journal" || !data.journal){
     bkMsg("この日誌の書き出しファイルではないようです。", "err"); return;
   }
+
+  if(data.source === "field") return importField(data);
 
   const rows = [];
   Object.entries(data.journal).forEach(([ym, month])=>{

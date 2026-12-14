@@ -81,6 +81,11 @@
      目印（作付けの sourceJournalKey）は「日誌の番号|畝」。同じ畝の2か所目以降は「|2」「|3」…
      以前の形「番号|畝|始-終」も取り込み済みとして扱う。ignored は「外す」を押した目印の一覧。
      同じ畝・同じ作物・植付日が前後14日以内・場所が重なる作付けがあれば dupOf に入れる（登録済みかも） */
+  // 両方に品種があって違えば、別の作付け（表記の「・」や空白の違いは同じとみなす）
+  function differentVariety(a, b) {
+    var n = function (s) { return String(s || "").normalize("NFKC").replace(/[・･\s]/g, ""); };
+    return !!(n(a) && n(b) && n(a) !== n(b));
+  }
   function importCandidates(journal, plantings, ignored) {
     var done = {}, skip = {};
     (plantings || []).forEach(function (p) { if (p && p.sourceJournalKey) done[p.sourceJournalKey] = 1; });
@@ -89,8 +94,16 @@
     var out = [];
     Object.keys(journal || {}).forEach(function (ym) {
       var month = journal[ym] || {};
+      // まとめた日誌（parts）は、元の1件ずつを見る（番号はタブレットの記録のまま。日誌で外した畝は出さない）
+      var items = [];
       Object.keys(month).forEach(function (id) {
-        var e = month[id];
+        var m = month[id];
+        if (m && m.parts) m.parts.forEach(function (p) {
+          items.push({ id: p.id, e: Object.assign({}, p, { rows: (p.rows || []).filter(function (b) { return (m.rows || []).indexOf(b) >= 0; }) }) });
+        }); else items.push({ id: id, e: m });
+      });
+      items.forEach(function (item) {
+        var id = item.id, e = item.e;
         if (!e || e.via !== "field") return;
         var tags = e.tags || [];
         var kind = tags.indexOf("定植") >= 0 ? "定植" : tags.indexOf("播種") >= 0 ? "播種" : "";
@@ -110,7 +123,7 @@
           var cname = crop.cropName || "";
           var dup = null;
           if (cname) (plantings || []).some(function (p) {
-            if (p.ridgeId === pc.bed && shortCrop(p.cropName) === shortCrop(cname) && p.plantDate && e.date &&
+            if (p.ridgeId === pc.bed && shortCrop(p.cropName) === shortCrop(cname) && !differentVariety(p.variety, crop.variety) && p.plantDate && e.date &&
                 dayDiff(p.plantDate, e.date) <= 14 && pFrom(p) < pc.to && pc.from < pTo(p)) { dup = p; return true; }
             return false;
           });
